@@ -503,6 +503,12 @@ docker run -p 3000:3000 aniflow-api
 
 ---
 
+## Credits
+
+- **[Anime4K](https://github.com/bloc97/Anime4K)** by **[bloc97](https://github.com/bloc97)** — Real-time anime upscaling, restoration, and denoising GLSL shaders (MIT License) bundled in [`public/shaders/anime4k`](public/shaders/anime4k) and executed via WebGL2 in the anime embed player.
+
+---
+
 ## Legal Notice
 
 AniFlow is an open-source stream aggregator and playback client intended for educational and integration purposes. It does not host, store, or upload any video files or copyrighted media. All streams and metadata are resolved at request time from publicly reachable third-party sources.
