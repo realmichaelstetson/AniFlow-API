@@ -38,6 +38,16 @@ import { SubtitleSettingsDialog, SubtitleStyles } from "./subtitle-settings-dial
 import { attachAvSyncGuard } from "./player-core/av-sync-guard";
 import { collectScopedSubtitles } from "./player-core/subtitle-scope";
 import { adaptSkipTimes } from "@/lib/skip-times-adapter";
+import { Anime4KCanvas } from "./anime4k/anime4k-canvas";
+import { RenderFrameResult } from "./anime4k/webgl2-renderer";
+import {
+  ANIME4K_MODE_OPTIONS,
+  ANIME4K_TIER_OPTIONS,
+  AnimeUpscaleSettings,
+  DEFAULT_UPSCALE_SETTINGS,
+  getAnime4KModeShortLabel,
+  sanitizeUpscaleSettings,
+} from "./anime4k/presets";
 
 export interface SubtitleTrack {
   id?: string;
@@ -500,6 +510,20 @@ export function EmbedPlayer({
     outline: "thick",
   });
 
+  // Anime4K Upscaling (only active for Anime embeds)
+  const [upscaleSettings, setUpscaleSettings] = useState<AnimeUpscaleSettings>(
+    DEFAULT_UPSCALE_SETTINGS
+  );
+  const [upscaleRenderInfo, setUpscaleRenderInfo] = useState<RenderFrameResult | null>(null);
+  const effectiveUpscaleEnabled = isAnimeContent && upscaleSettings.mode !== "off";
+
+  const updateUpscaleSettings = useCallback((next: AnimeUpscaleSettings) => {
+    setUpscaleSettings(next);
+    try {
+      localStorage.setItem("anime_upscale_settings", JSON.stringify(next));
+    } catch {}
+  }, []);
+
   // Saved preferences live in localStorage, which the server can't see. Restoring them after
   // mount keeps the first client render identical to the server HTML (volume icon, subtitle styling).
   useEffect(() => {
@@ -509,6 +533,8 @@ export function EmbedPlayer({
       if (localStorage.getItem("anime_player_muted") === "true") setIsMuted(true);
       const savedStyles = localStorage.getItem("anime_subtitle_styles");
       if (savedStyles) setSubtitleStyles(JSON.parse(savedStyles));
+      const savedUpscale = localStorage.getItem("anime_upscale_settings");
+      if (savedUpscale) setUpscaleSettings(sanitizeUpscaleSettings(JSON.parse(savedUpscale)));
     } catch {}
   }, []);
 
@@ -559,6 +585,7 @@ export function EmbedPlayer({
     | "audio-subtitles"
     | "subtitle-style"
     | "quality"
+    | "upscale"
     | "preferences"
     | "speed"
     | "boost"
@@ -2335,10 +2362,10 @@ export function EmbedPlayer({
 
   // Reset settings submenu to 'main' whenever settings menu is closed
   useEffect(() => {
-    if (!showSettingsMenu) {
+    if (!showSettingsMenu || (!isAnimeContent && settingsSubMenu === "upscale")) {
       setSettingsSubMenu("main");
     }
-  }, [showSettingsMenu]);
+  }, [showSettingsMenu, isAnimeContent, settingsSubMenu]);
 
   // Close settings on outside click
   useEffect(() => {
@@ -3175,6 +3202,22 @@ export function EmbedPlayer({
         className="w-full h-full object-contain touch-manipulation"
       />
 
+      {/* Anime4K WebGL2 Upscale Canvas (Anime embeds only) */}
+      {isAnimeContent && (
+        <Anime4KCanvas
+          videoRef={videoRef}
+          containerRef={containerRef}
+          enabled={effectiveUpscaleEnabled}
+          settings={upscaleSettings}
+          streamUrl={streamUrl}
+          onRenderInfo={setUpscaleRenderInfo}
+          onUnsupported={(reason) => {
+            showToast("error", reason);
+            updateUpscaleSettings({ ...upscaleSettings, mode: "off" });
+          }}
+        />
+      )}
+
       {/* Double-Tap / Keyboard Arrow Seek Feedback Animation */}
       {seekFeedback && (
         <div
@@ -3815,7 +3858,11 @@ export function EmbedPlayer({
           }}
           className={cn(
             "absolute bottom-[78px] sm:bottom-[86px] right-3 sm:right-4 rounded-2xl bg-zinc-950/65 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_40px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.22)] z-50 text-white transition-[height,transform,width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-bottom-right overflow-hidden overscroll-contain",
-            settingsSubMenu === "audio-subtitles" ? "w-[290px] sm:w-[325px]" : "w-[260px] sm:w-[285px]",
+            settingsSubMenu === "audio-subtitles"
+              ? "w-[290px] sm:w-[325px]"
+              : settingsSubMenu === "upscale"
+              ? "w-[275px] sm:w-[305px]"
+              : "w-[260px] sm:w-[285px]",
             menuMaxHeight && menuHeight && menuHeight > menuMaxHeight && "overflow-y-auto player-menu-scrollbar",
             showSettingsMenu ? "scale-100 translate-y-0 pointer-events-auto" : "scale-0 translate-y-4 pointer-events-none"
           )}
@@ -3877,7 +3924,11 @@ export function EmbedPlayer({
                     <span className="text-[11px] font-semibold text-white">Quality</span>
                   </div>
                   <div className="flex items-center gap-1 text-[11px] text-zinc-400 group-hover:text-zinc-200">
-                    <span className="truncate max-w-[95px] font-medium">{currentQualityLabel}</span>
+                    <span className="truncate max-w-[125px] font-medium">
+                      {effectiveUpscaleEnabled
+                        ? `${currentQualityLabel} • ${getAnime4KModeShortLabel(upscaleSettings.mode)}`
+                        : currentQualityLabel}
+                    </span>
                     <ChevronRight className="w-3 h-3 text-zinc-400" />
                   </div>
                 </button>
@@ -3987,7 +4038,7 @@ export function EmbedPlayer({
                             key={src.id}
                             type="button"
                             onClick={() => handleSelectSource(src)}
-                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer group"
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors text-left cursor-pointer group outline-none"
                           >
                             <span className="truncate min-w-0">{name}</span>
                             <span className="text-[10px] font-medium text-zinc-500 group-hover:text-zinc-400 shrink-0 ml-2">
@@ -4048,7 +4099,7 @@ export function EmbedPlayer({
                           key={src.id}
                           type="button"
                           onClick={() => handleSelectSource(src)}
-                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer group"
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors text-left cursor-pointer group outline-none"
                         >
                           <span className="truncate min-w-0">{name}</span>
                           <span className="text-[10px] font-medium text-zinc-500 group-hover:text-zinc-400 shrink-0 ml-2">
@@ -4108,7 +4159,7 @@ export function EmbedPlayer({
                           key={src.id}
                           type="button"
                           onClick={() => handleSelectSource(src)}
-                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer group"
+                          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors text-left cursor-pointer group outline-none"
                         >
                           <span className="truncate min-w-0">{name}</span>
                           <span className="text-[10px] font-medium text-zinc-500 group-hover:text-zinc-400 shrink-0 ml-2">
@@ -4157,17 +4208,13 @@ export function EmbedPlayer({
                             type="button"
                             onClick={() => handleSelectAudioTrack(audio)}
                             className={cn(
-                              "w-full flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] transition-colors text-left cursor-pointer group",
+                              "w-full flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] transition-colors text-left cursor-pointer group outline-none",
                               isSelected
-                                ? "bg-white/10 border border-white/20 text-white font-medium shadow-xs"
-                                : "text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent"
+                                ? "bg-white/10 text-white font-medium shadow-xs"
+                                : "text-zinc-400 hover:text-white hover:bg-white/5"
                             )}
                           >
-                            {isSelected ? (
-                              <Check className="w-3 h-3 text-white shrink-0" />
-                            ) : (
-                              <span className="w-3 shrink-0" />
-                            )}
+                            {isSelected && <Check className="w-3 h-3 text-white shrink-0" />}
                             <LanguageFlag countryCode={audio.countryCode} flag={audio.flag} name={audio.name} />
                             <span className="truncate">{audio.name}</span>
                           </button>
@@ -4187,18 +4234,15 @@ export function EmbedPlayer({
                         type="button"
                         onClick={() => setActiveSubtitleTrack(null)}
                         className={cn(
-                          "w-full flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] transition-colors text-left cursor-pointer group",
+                          "w-full flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] transition-colors text-left cursor-pointer group outline-none",
                           activeSubtitleTrack === null
-                            ? "bg-white/10 border border-white/20 text-white font-medium shadow-xs"
-                            : "text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent"
+                            ? "bg-white/10 text-white font-medium shadow-xs"
+                            : "text-zinc-400 hover:text-white hover:bg-white/5"
                         )}
                       >
-                        {activeSubtitleTrack === null ? (
+                        {activeSubtitleTrack === null && (
                           <Check className="w-3 h-3 text-white shrink-0" />
-                        ) : (
-                          <span className="w-3 shrink-0" />
                         )}
-                        <span className="w-[15px] h-[10px] flex items-center justify-center text-[9px] text-zinc-400 font-mono shrink-0 select-none">✕</span>
                         <span className="truncate">Off</span>
                       </button>
 
@@ -4214,17 +4258,13 @@ export function EmbedPlayer({
                             type="button"
                             onClick={() => setActiveSubtitleTrack(sub.id || sub.url)}
                             className={cn(
-                              "w-full flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] transition-colors text-left cursor-pointer group",
+                              "w-full flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] transition-colors text-left cursor-pointer group outline-none",
                               isSelected
-                                ? "bg-white/10 border border-white/20 text-white font-medium shadow-xs"
-                                : "text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent"
+                                ? "bg-white/10 text-white font-medium shadow-xs"
+                                : "text-zinc-400 hover:text-white hover:bg-white/5"
                             )}
                           >
-                            {isSelected ? (
-                              <Check className="w-3 h-3 text-white shrink-0" />
-                            ) : (
-                              <span className="w-3 shrink-0" />
-                            )}
+                            {isSelected && <Check className="w-3 h-3 text-white shrink-0" />}
                             <LanguageFlag countryCode={cCode} flag={flag} name={sub.label} />
                             <span className="truncate">{sub.label}</span>
                           </button>
@@ -4520,7 +4560,7 @@ export function EmbedPlayer({
                         handleSelectQuality(-1);
                         setShowSettingsMenu(false);
                       }}
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer"
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors text-left cursor-pointer outline-none"
                     >
                       <span>Auto</span>
                     </button>
@@ -4547,12 +4587,211 @@ export function EmbedPlayer({
                           handleSelectQuality(lvl.index);
                           setShowSettingsMenu(false);
                         }}
-                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors pl-7 text-left cursor-pointer"
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-[11px] text-zinc-400 hover:text-white transition-colors text-left cursor-pointer outline-none"
                       >
                         <span>{lvl.name}</span>
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Upscale link at bottom — Anime embeds only (matches Subtitle style button design) */}
+                {isAnimeContent && (
+                  <div className="border-t border-white/10 mt-2 pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSubMenu("upscale")}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.08] rounded-xl transition-all cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Settings className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white transition-colors" />
+                        <span>Upscale...</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 group-hover:text-zinc-200">
+                        {upscaleSettings.mode !== "off" && (
+                          <span className="font-medium text-zinc-300">
+                            {getAnime4KModeShortLabel(upscaleSettings.mode)}
+                          </span>
+                        )}
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white transition-colors" />
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Sub-menu: Anime4K Upscale (Anime embeds only) */}
+            {isAnimeContent && settingsSubMenu === "upscale" && (
+              <div className="animate-in fade-in slide-in-from-right-3 duration-200">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 mb-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSubMenu("quality")}
+                      className="w-6 h-6 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-zinc-300 hover:text-white transition-all cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5 -translate-x-[0.5px]" />
+                    </button>
+                    <span className="text-[11px] font-semibold text-white">Anime4K Upscale</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {upscaleSettings.mode === "off"
+                      ? "Off"
+                      : upscaleRenderInfo
+                      ? `${upscaleRenderInfo.nativeHeight}p→${upscaleRenderInfo.outputHeight}p`
+                      : "WebGL2"}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 max-h-[250px] overflow-y-auto pr-1.5 text-[11px] player-menu-scrollbar overscroll-contain">
+                  {/* Anime4K Mode Selection */}
+                  <div className="space-y-0.5">
+                    {ANIME4K_MODE_OPTIONS.map((opt) => {
+                      const isSelected = upscaleSettings.mode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            updateUpscaleSettings({ ...upscaleSettings, mode: opt.id });
+                            showToast(
+                              "info",
+                              opt.id === "off" ? "Anime4K Upscale: Off" : `Anime4K: ${opt.label}`
+                            );
+                          }}
+                          className={cn(
+                            "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] transition-colors text-left cursor-pointer group outline-none",
+                            isSelected
+                              ? "bg-white/10 font-semibold text-white shadow-sm"
+                              : "hover:bg-white/5 text-zinc-400 hover:text-white"
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isSelected && (
+                              <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                            )}
+                            <span className="truncate">{opt.label}</span>
+                          </div>
+                          <span className="text-[10px] font-medium text-zinc-500 group-hover:text-zinc-400 shrink-0 ml-2">
+                            {opt.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="h-[1px] bg-white/10" />
+
+                  {/* Shader Preset Quality */}
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-zinc-400 tracking-wider block mb-1">
+                      Shader Quality
+                    </span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {ANIME4K_TIER_OPTIONS.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => updateUpscaleSettings({ ...upscaleSettings, tier: t.id })}
+                          className={cn(
+                            "py-1 px-1 rounded-lg text-[10px] font-medium transition-all border text-center cursor-pointer",
+                            upscaleSettings.tier === t.id
+                              ? "bg-white/20 border-white/30 text-white shadow-sm font-semibold"
+                              : "bg-white/[0.04] border-white/10 text-zinc-400 hover:bg-white/[0.08] hover:text-white"
+                          )}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Target Resolution Scale */}
+                  <div>
+                    <span className="text-[10px] uppercase font-semibold text-zinc-400 tracking-wider block mb-1">
+                      Target Resolution
+                    </span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: "auto", label: "Auto (Display)" },
+                          { id: "2x", label: "2× Supersample" },
+                        ] as const
+                      ).map((sc) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() =>
+                            updateUpscaleSettings({ ...upscaleSettings, targetScale: sc.id })
+                          }
+                          className={cn(
+                            "py-1 px-1.5 rounded-lg text-[10px] font-medium transition-all border text-center cursor-pointer",
+                            upscaleSettings.targetScale === sc.id
+                              ? "bg-white/20 border-white/30 text-white shadow-sm font-semibold"
+                              : "bg-white/[0.04] border-white/10 text-zinc-400 hover:bg-white/[0.08] hover:text-white"
+                          )}
+                        >
+                          {sc.label}
+                        </button>
+                      ))}
+                    </div>
+                    {upscaleSettings.mode === "mode-c" &&
+                      upscaleSettings.targetScale === "auto" &&
+                      upscaleRenderInfo &&
+                      upscaleRenderInfo.activePassCount <= 2 && (
+                        <p className="mt-1 text-[10px] text-zinc-400 leading-snug">
+                          Display ≤ 1.2× source — switch to 2× Supersample to force upscale.
+                        </p>
+                      )}
+                  </div>
+
+                  {/* Shader Enhancements */}
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-semibold text-zinc-400 tracking-wider block mb-1">
+                      Enhancements
+                    </span>
+
+                    {(
+                      [
+                        { key: "clampHighlights", label: "Clamp Highlights" },
+                        { key: "darkenLines", label: "Darken Lines" },
+                        { key: "thinLines", label: "Thin Lines" },
+                      ] as const
+                    ).map((item) => {
+                      const active = upscaleSettings[item.key];
+                      return (
+                        <div
+                          key={item.key}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.04]"
+                        >
+                          <span className="text-[11px] font-medium text-white">{item.label}</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={active}
+                            onClick={() =>
+                              updateUpscaleSettings({
+                                ...upscaleSettings,
+                                [item.key]: !active,
+                              })
+                            }
+                            className={cn(
+                              "relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer",
+                              active ? "bg-white" : "bg-[#202020] border border-white/[0.08]"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "inline-block h-2.5 w-2.5 rounded-full shadow-xs transition-transform duration-200",
+                                active ? "translate-x-3 bg-black" : "translate-x-0.5 bg-zinc-500"
+                              )}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
