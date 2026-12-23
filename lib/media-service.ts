@@ -162,7 +162,8 @@ export async function handleMoviePlay(
       getTmdbMovie(tmdbId).catch(() => null),
     ]);
 
-    let { sources, meta: vidlyMeta } = sourcesRes;
+    let { sources } = sourcesRes;
+    const { meta: vidlyMeta } = sourcesRes;
 
     if (!sources || sources.length === 0) {
       return NextResponse.json(
@@ -171,8 +172,8 @@ export async function handleMoviePlay(
       );
     }
 
-    let ordered = orderMediaCandidates(sources, serverParam, audioClean.code);
-    let chosenSource = ordered[0] || sources[0];
+    const ordered = orderMediaCandidates(sources, serverParam, audioClean.code);
+    const chosenSource = ordered[0] || sources[0];
 
     const host = request.headers.get("host") || "localhost:3000";
     const protocol = request.headers.get("x-forwarded-proto") || "http";
@@ -303,7 +304,8 @@ export async function handleTvPlay(
       getTmdbTv(tmdbId).catch(() => null),
     ]);
 
-    let { sources, meta: vidlyMeta } = sourcesRes;
+    let { sources } = sourcesRes;
+    const { meta: vidlyMeta } = sourcesRes;
 
     if (!sources || sources.length === 0) {
       return NextResponse.json(
@@ -312,8 +314,8 @@ export async function handleTvPlay(
       );
     }
 
-    let ordered = orderMediaCandidates(sources, serverParam, audioClean.code);
-    let chosenSource = ordered[0] || sources[0];
+    const ordered = orderMediaCandidates(sources, serverParam, audioClean.code);
+    const chosenSource = ordered[0] || sources[0];
 
     const host = request.headers.get("host") || "localhost:3000";
     const protocol = request.headers.get("x-forwarded-proto") || "http";

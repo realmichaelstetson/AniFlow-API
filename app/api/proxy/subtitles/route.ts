@@ -223,7 +223,7 @@ export async function GET(request: NextRequest) {
         "Cache-Control": "public, max-age=86400, s-maxage=86400",
       },
     });
-  } catch (err: any) {
+  } catch {
     return new NextResponse("Failed to load subtitle", {
       status: 502,
       headers: {

@@ -42,7 +42,7 @@ export function isSafePublicUrl(urlString: string): boolean {
     // Check IPv4 private address ranges:
     const ipv4Match = hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
     if (ipv4Match) {
-      const [_, o1, o2] = ipv4Match.map(Number);
+      const [, o1, o2] = ipv4Match.map(Number);
       if (o1 === 10) return false;
       if (o1 === 127) return allowLocal;
       if (o1 === 0) return false;

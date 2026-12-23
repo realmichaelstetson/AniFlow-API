@@ -8,9 +8,6 @@
 const ANIEMBED_BASE = "https://aniembed.se";
 const API_BASE = "https://pp.animex.one";
 
-// XOR key used by AniEmbed CDN proxy
-const XOR_KEY = "10b06cdc1ca48c9fb0b94af97cc040cf";
-
 // Providers that are non-functional, expired, or banned in sandboxed iframes
 export const BLOCKED_ANIMEX_PROVIDERS = new Set([
   "loli",
@@ -74,10 +71,8 @@ export interface AnimexSourceResult {
 }
 
 import {
-  getOutboundHttpsAgent,
   resilientFetch,
   hasOutboundProxy,
-  isCloudflareChallenge,
 } from "./proxy-agent";
 
 // Pre-seeded slugs for popular anime to bypass cloud scraping latency/Cloudflare blocks
@@ -189,8 +184,7 @@ export async function getServers(slug: string, episode: number): Promise<{
  */
 export async function getEmbedInfo(
   anilistId: number,
-  episode: number,
-  title?: string
+  episode: number
 ): Promise<AnimexEmbedInfo> {
   const cacheKey = `${anilistId}-${episode}`;
   const cached = embedInfoCache.get(cacheKey);
@@ -199,7 +193,7 @@ export async function getEmbedInfo(
   }
 
   const numId = typeof anilistId === "number" ? anilistId : parseInt(String(anilistId), 10);
-  let knownSlug = animeSlugCache.get(numId);
+  const knownSlug = animeSlugCache.get(numId);
 
   if (knownSlug) {
     let servers = { subProviders: [] as AnimexProvider[], dubProviders: [] as AnimexProvider[] };
@@ -390,7 +384,6 @@ export async function resolveAnimexPlayStream({
   type = "sub",
   provider,
   slug,
-  title,
 }: {
   anilistId: number;
   episode: number;
@@ -414,7 +407,7 @@ export async function resolveAnimexPlayStream({
       }
     }
   } else {
-    const info = await getEmbedInfo(anilistId, episode, title);
+    const info = await getEmbedInfo(anilistId, episode);
     targetSlug = info.slug;
     subProviders = info.subProviders;
     dubProviders = info.dubProviders;

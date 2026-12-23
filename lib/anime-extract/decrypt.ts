@@ -1,4 +1,3 @@
-// @ts-ignore — crypto-js has no type declarations
 import CryptoJS from "crypto-js";
 
 function getKey(t: string): number[] {

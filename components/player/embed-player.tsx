@@ -13,7 +13,6 @@ import {
   RotateCcw,
   RotateCw,
   FastForward,
-  SkipForward,
   Settings,
   Captions,
   PictureInPicture2,
@@ -26,10 +25,7 @@ import {
   ChevronRight,
   Loader2,
   Sliders,
-  SlidersHorizontal,
   Headphones,
-  Search,
-  Upload,
 } from "lucide-react";
 import { formatSecondsToTime, cn } from "@/lib/utils";
 import { normalizeLanguage, cleanAudioParam } from "@/lib/vidly-lang";
@@ -221,7 +217,7 @@ const COUNTRY_CODE_MAP: Record<string, string> = {
   es419: "MX",
 };
 
-export function LanguageFlag({ countryCode, flag, name }: { countryCode?: string; flag?: string; name?: string }) {
+export function LanguageFlag({ countryCode, flag }: { countryCode?: string; flag?: string; name?: string }) {
   const raw = (countryCode || "").toLowerCase().trim();
   const code = (COUNTRY_CODE_MAP[raw] || raw.toUpperCase()).trim();
   const FlagComponent = (CountryFlags as any)[code];
@@ -426,7 +422,6 @@ export function EmbedPlayer({
   startAt = 0,
   autoskipIntro = true,
   autoskipOutro = true,
-  parentHost,
   title: initialTitle,
 }: EmbedPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -617,7 +612,6 @@ export function EmbedPlayer({
   const lastTouchTimeRef = useRef<number>(0);
   const lastTapInfoRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const singleTapTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const clickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const seekFeedbackTimerRef = useRef<NodeJS.Timeout | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
@@ -945,10 +939,10 @@ export function EmbedPlayer({
 
         let apiIntro: { start: number; end: number } | null = data.intro || reanimeCandidate?.intro || null;
         let apiOutro: { start: number; end: number } | null = data.outro || reanimeCandidate?.outro || null;
-        let apiChapters = (Array.isArray(data.chapters) && data.chapters.length > 0)
+        const apiChapters = (Array.isArray(data.chapters) && data.chapters.length > 0)
           ? data.chapters
           : (reanimeCandidate?.chapters || []);
-        let apiRefDuration = data.refDuration || reanimeCandidate?.refDuration || 1440;
+        const apiRefDuration = data.refDuration || reanimeCandidate?.refDuration || 1440;
 
         if (!apiIntro && !apiOutro && Array.isArray(apiChapters) && apiChapters.length > 0) {
           const introChap = apiChapters.find((c: any) => c.title?.toLowerCase().includes("intro") || c.title?.toLowerCase().includes("op") || c.title?.toLowerCase().includes("opening"));
@@ -1291,7 +1285,7 @@ export function EmbedPlayer({
         fragLoadingMaxRetry: 8,
       });
 
-      const detachAvSync = attachAvSyncGuard(hls, video);
+      attachAvSyncGuard(hls, video);
 
       hls.loadSource(streamUrl);
       hls.attachMedia(video);

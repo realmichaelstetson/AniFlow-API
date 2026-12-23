@@ -72,7 +72,7 @@ export async function getTmdbMovie(tmdbId: number): Promise<TmdbMovie | null> {
     };
     tmdbCache.set(cacheKey, { data: movie, timestamp: Date.now() });
     return movie;
-  } catch (err: any) {
+  } catch {
     return null;
   }
 }
@@ -114,7 +114,7 @@ export async function getTmdbTv(tmdbId: number): Promise<TmdbTv | null> {
     };
     tmdbCache.set(cacheKey, { data: tv, timestamp: Date.now() });
     return tv;
-  } catch (err: any) {
+  } catch {
     return null;
   }
 }

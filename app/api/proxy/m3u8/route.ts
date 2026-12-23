@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
 import http from "http";
 import https from "https";
-import { decryptFlixStream, findAndStream } from "@/lib/reanime";
 import { getFreshStreamToken, fetchBufferWithBypass } from "@/lib/token-refresher";
 import { isStreamTokenExpired } from "@/lib/token-utils";
 import { isSafePublicUrl } from "@/shared/validators";

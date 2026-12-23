@@ -7,10 +7,7 @@ export { cleanAudioParam, normalizeLanguage, type NormalizedLanguage };
 
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000 });
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000 });
-const http4Agent = new http.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000, family: 4 } as any);
-const https4Agent = new https.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000, family: 4 } as any);
 const vidlyAxios = axios.create({ httpAgent, httpsAgent, timeout: 12000 });
-const vidlyAxios4 = axios.create({ httpAgent: http4Agent, httpsAgent: https4Agent, timeout: 12000 });
 
 const OUTBOUND_PROXY_URL =
   process.env.OUTBOUND_PROXY_URL ||

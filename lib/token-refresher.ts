@@ -3,7 +3,6 @@ import http from "http";
 import https from "https";
 import { decryptFlixStream, findAndStream } from "./reanime";
 import {
-  extractStreamToken,
   extractStreamVideoId,
   replaceStreamToken,
   isStreamTokenExpired,
@@ -200,7 +199,7 @@ export async function getFreshStreamToken(options: {
   const dedupKey = aid ? `aid:${aid}` : q && ep ? `q:${q}_ep${ep}_${server}` : videoId ? `vid:${videoId}` : "";
   if (!dedupKey) return null;
 
-  let existingPromise = inFlightTokens.get(dedupKey);
+  const existingPromise = inFlightTokens.get(dedupKey);
   if (existingPromise) {
     return existingPromise;
   }
@@ -393,7 +392,8 @@ export async function getOrRefreshDecryptionKey(options: {
   referer?: string;
   origin?: string;
 }): Promise<Buffer | null> {
-  let { targetUrl, aid, v = 2, q, ep = 1, server = "HD-1", audio = "sub", referer, origin } = options;
+  let { targetUrl } = options;
+  const { aid, v = 2, q, ep = 1, server = "HD-1", audio = "sub", referer, origin } = options;
 
   const videoId = extractStreamVideoId(targetUrl);
 

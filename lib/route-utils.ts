@@ -92,7 +92,7 @@ export function parseMovieSlug(
   searchParams?: URLSearchParams
 ): ParsedMovieParams | null {
   const parts = slug ? [...slug] : [];
-  let idStr = parts[0] || searchParams?.get("tmdb_id") || searchParams?.get("id") || "";
+  const idStr = parts[0] || searchParams?.get("tmdb_id") || searchParams?.get("id") || "";
   let audioStr = searchParams?.get("audio") || "";
 
   if (parts[1] && !audioStr) {
@@ -115,7 +115,7 @@ export function parseTvSlug(
   searchParams?: URLSearchParams
 ): ParsedTvParams | null {
   const parts = slug ? [...slug] : [];
-  let idStr = parts[0] || searchParams?.get("tmdb_id") || searchParams?.get("id") || "";
+  const idStr = parts[0] || searchParams?.get("tmdb_id") || searchParams?.get("id") || "";
   let season = parseInt(searchParams?.get("season") || searchParams?.get("s") || "1", 10) || 1;
   let episode = parseInt(searchParams?.get("episode") || searchParams?.get("ep") || searchParams?.get("e") || "1", 10) || 1;
   let audioStr = searchParams?.get("audio") || "";

@@ -1,5 +1,4 @@
 import { load } from "cheerio";
-// @ts-ignore — crypto-js has no type declarations
 import CryptoJS from "crypto-js";
 
 const BASE = "https://kaas.ro";

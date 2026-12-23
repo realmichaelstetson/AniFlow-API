@@ -83,8 +83,7 @@ const SOURCES_CACHE_TTL = 15 * 60 * 1000; // 15 mins
 async function getAllSourcesCached(
   targetIdentifier: string | number,
   anilistId: number | null,
-  episode: number,
-  title?: string
+  episode: number
 ): Promise<any[]> {
   const cacheKey = `${targetIdentifier}_ep${episode}`;
   const cached = sourcesCache.get(cacheKey);
@@ -251,8 +250,8 @@ export async function GET(request: NextRequest) {
     }
 
     const q = searchParams.get("q") || searchParams.get("query") || searchParams.get("title");
-    let rawAnilistId = searchParams.get("anilistId") || searchParams.get("anilist_id");
-    let rawMalId = searchParams.get("malId") || searchParams.get("mal_id");
+    const rawAnilistId = searchParams.get("anilistId") || searchParams.get("anilist_id");
+    const rawMalId = searchParams.get("malId") || searchParams.get("mal_id");
     const episode = parseInt(searchParams.get("episode") || searchParams.get("ep") || "1", 10);
     const rawAudioParam = searchParams.get("audio");
     const dubParam = searchParams.get("dub");

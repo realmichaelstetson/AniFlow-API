@@ -1,4 +1,4 @@
-import { getAniFlowSkipSummary, getAniSkipTimes } from "./aniskip";
+import { getAniFlowSkipSummary } from "./aniskip";
 
 export interface SkipTimeInterval {
   start: number;

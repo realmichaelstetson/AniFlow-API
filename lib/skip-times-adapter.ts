@@ -71,7 +71,7 @@ export function adaptSkipTimes(
   const isPal = (ratio >= 0.955 && ratio <= 0.965) || (ratio >= 1.035 && ratio <= 1.045);
 
   let newIntro: SkipInterval | null = null;
-  let bumperOffset = 0;
+  const bumperOffset = 0;
 
   // 2. INTRO ADAPTATION
   if (intro && intro.start >= 0 && intro.end > intro.start) {

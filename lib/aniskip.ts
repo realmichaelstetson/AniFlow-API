@@ -193,12 +193,12 @@ export async function fetchAniSkipFromUpstream(
   try {
     const defaultProxy = isUpstreamProxyConfigured();
     response = await doFetch(defaultProxy);
-  } catch (err: any) {
+  } catch {
     // If direct failed and proxy was not used, try proxy fallback
     if (!proxyUsed) {
       try {
         response = await doFetch(true);
-      } catch (proxyErr: any) {
+      } catch {
         // Last attempt with safeFetch native
         try {
           const sfRes = await safeFetch(upstreamUrl, { timeoutMs: 8000 });

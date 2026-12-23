@@ -24,11 +24,11 @@ export default function GeneralEmbedPage({ searchParams }: PageProps) {
   const ticketKey = searchParams.t || searchParams.ticket;
   let anilistId: number | null = searchParams.anilistId ? parseInt(searchParams.anilistId, 10) : null;
   let malId: number | null = searchParams.malId ? parseInt(searchParams.malId, 10) : null;
-  let tmdbId: number | null = searchParams.tmdb_id || searchParams.tmdbId ? parseInt((searchParams.tmdb_id || searchParams.tmdbId)!, 10) : null;
-  let seasonNumber: number = searchParams.season ? parseInt(searchParams.season, 10) : 1;
+  const tmdbId: number | null = searchParams.tmdb_id || searchParams.tmdbId ? parseInt((searchParams.tmdb_id || searchParams.tmdbId)!, 10) : null;
+  const seasonNumber: number = searchParams.season ? parseInt(searchParams.season, 10) : 1;
   let episodeNumber: number = searchParams.episode ? parseInt(searchParams.episode, 10) : 1;
   let audio: string = searchParams.audio || "english";
-  let mediaType = searchParams.type || (tmdbId ? (searchParams.season ? "tv" : "movie") : "anime");
+  const mediaType = searchParams.type || (tmdbId ? (searchParams.season ? "tv" : "movie") : "anime");
 
   if (ticketKey && ticketStore.has(ticketKey)) {
     const ticketData = ticketStore.get(ticketKey)!;
