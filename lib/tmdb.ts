@@ -1,7 +1,22 @@
 import axios from "axios";
 
-const TMDB_API_KEY = "4e44d9029b1270a757cddc766a1bcb63";
-const TMDB_BASE_URL = "https://api.themoviedb.org/3";
+const tmdbClient = axios.create({ baseURL: "https://api.themoviedb.org/3", timeout: 6000 });
+let warnedMissingKey = false;
+
+/** Fetches a TMDB resource. Throws when `TMDB_API_KEY` is unset, which callers treat as "no metadata". */
+async function tmdbGet(path: string, params: Record<string, string> = {}): Promise<any> {
+  const apiKey = process.env.TMDB_API_KEY;
+  if (!apiKey) {
+    if (!warnedMissingKey) {
+      warnedMissingKey = true;
+      console.warn("[TMDB] TMDB_API_KEY is not set; movie and TV metadata is unavailable");
+    }
+    throw new Error("TMDB_API_KEY is not set");
+  }
+  const res = await tmdbClient.get(path, { params: { ...params, api_key: apiKey } });
+  return res.data;
+}
+
 const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 
 export interface TmdbMovie {
@@ -52,10 +67,7 @@ export async function getTmdbMovie(tmdbId: number): Promise<TmdbMovie | null> {
   }
 
   try {
-    const res = await axios.get(`${TMDB_BASE_URL}/movie/${tmdbId}?api_key=${TMDB_API_KEY}`, {
-      timeout: 6000,
-    });
-    const d = res.data;
+    const d = await tmdbGet(`/movie/${tmdbId}`);
     const year = d.release_date ? d.release_date.split("-")[0] : undefined;
     const movie: TmdbMovie = {
       id: d.id,
@@ -85,10 +97,7 @@ export async function getTmdbTv(tmdbId: number): Promise<TmdbTv | null> {
   }
 
   try {
-    const res = await axios.get(`${TMDB_BASE_URL}/tv/${tmdbId}?api_key=${TMDB_API_KEY}`, {
-      timeout: 6000,
-    });
-    const d = res.data;
+    const d = await tmdbGet(`/tv/${tmdbId}`);
     const year = d.first_air_date ? d.first_air_date.split("-")[0] : undefined;
     const tv: TmdbTv = {
       id: d.id,
@@ -121,10 +130,8 @@ export async function getTmdbTv(tmdbId: number): Promise<TmdbTv | null> {
 
 export async function searchTmdb(query: string, type: "movie" | "tv" | "multi" = "multi"): Promise<any[]> {
   try {
-    const res = await axios.get(`${TMDB_BASE_URL}/search/${type}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(query)}`, {
-      timeout: 5000,
-    });
-    return res.data?.results || [];
+    const data = await tmdbGet(`/search/${type}`, { query });
+    return data?.results || [];
   } catch {
     return [];
   }

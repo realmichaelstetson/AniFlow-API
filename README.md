@@ -469,7 +469,11 @@ npm run start
 
 ### Environment Variables
 
+Copy `.env.example` to `.env.local` and set your own [TMDB API key](https://www.themoviedb.org/settings/api). Without it, streams still play but movie and TV titles, posters and descriptions may be missing.
+
 ```env
+TMDB_API_KEY=your_tmdb_api_key
+
 # Local testing only: lets /api/proxy/* reach streams hosted on localhost
 # ALLOW_LOCAL_PROXY=true
 ```
