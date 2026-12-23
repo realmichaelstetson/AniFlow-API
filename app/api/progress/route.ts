@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { BoundedMap } from "@/lib/bounded-map";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ interface ProgressRecord {
 }
 
 // In-memory progress cache, keyed by title + episode + audio (shared by all viewers)
-const progressStore = new Map<string, ProgressRecord>();
+const progressStore = new BoundedMap<string, ProgressRecord>(10000);
 
 /** Coerces a client value to a finite number, so records and keys stay small and predictable. */
 function toNumber(value: unknown): number {

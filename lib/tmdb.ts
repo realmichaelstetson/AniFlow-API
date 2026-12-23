@@ -1,4 +1,5 @@
 import axios from "axios";
+import { BoundedMap } from "./bounded-map";
 
 const tmdbClient = axios.create({ baseURL: "https://api.themoviedb.org/3", timeout: 6000 });
 let warnedMissingKey = false;
@@ -56,7 +57,7 @@ export interface TmdbTv {
   genres?: string[];
 }
 
-const tmdbCache = new Map<string, { data: any; timestamp: number }>();
+const tmdbCache = new BoundedMap<string, { data: any; timestamp: number }>(2000);
 const CACHE_TTL = 30 * 60 * 1000; // 30 mins
 
 export async function getTmdbMovie(tmdbId: number): Promise<TmdbMovie | null> {

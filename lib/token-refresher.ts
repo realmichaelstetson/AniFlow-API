@@ -1,4 +1,5 @@
 import axios from "axios";
+import { BoundedMap } from "./bounded-map";
 import { decryptFlixStream, findAndStream } from "./reanime";
 import { MAX_MEDIA_BYTES, assertPublicHost, createGuardedAxiosConfig, guardedGotOptions } from "./ssrf-guard";
 import { replaceStreamToken, isStreamTokenExpired } from "./token-utils";
@@ -31,7 +32,7 @@ interface CachedKey {
   key: Buffer;
   timestamp: number;
 }
-const keyCache = new Map<string, CachedKey>();
+const keyCache = new BoundedMap<string, CachedKey>(5000);
 const KEY_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
@@ -70,7 +71,7 @@ interface CachedToken {
   timestamp: number;
 }
 
-const tokenCache = new Map<string, CachedToken>();
+const tokenCache = new BoundedMap<string, CachedToken>(5000);
 const inFlightTokens = new Map<string, Promise<CachedToken | null>>();
 
 function parseTokenExpiry(tokenStr: string): number {

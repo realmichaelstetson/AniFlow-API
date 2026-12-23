@@ -1,4 +1,5 @@
 import axios, { AxiosRequestConfig } from "axios";
+import { BoundedMap } from "./bounded-map";
 import { safeFetch, BROWSER_USER_AGENT } from "./fetch-client";
 import { getAxiosProxyConfig, isUpstreamProxyConfigured } from "./proxy-agent";
 
@@ -57,7 +58,7 @@ interface CacheEntry {
   };
 }
 
-const SKIP_CACHE = new Map<string, CacheEntry>();
+const SKIP_CACHE = new BoundedMap<string, CacheEntry>(5000);
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 // In-memory cache for AniList ID -> MAL ID

@@ -22,6 +22,7 @@ const CORS_HEADERS = {
 
 const segmentCache = new Map<string, { buf: Uint8Array; time: number }>();
 const MAX_CACHE_ENTRIES = 120;
+const MAX_CACHED_SEGMENT_BYTES = 16 * 1024 * 1024;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 // Concurrent requests for the same segment (hls.js retries, several viewers) share one upstream fetch
@@ -42,6 +43,7 @@ function getCachedSegment(url: string): Uint8Array | null {
 }
 
 function setCachedSegment(url: string, buf: Uint8Array) {
+  if (buf.length > MAX_CACHED_SEGMENT_BYTES) return;
   if (segmentCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = segmentCache.keys().next().value;
     if (oldestKey) segmentCache.delete(oldestKey);

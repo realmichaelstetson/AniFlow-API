@@ -1,5 +1,6 @@
 import axios from "axios";
 import { resolveAnimeIds } from "./anime-resolver";
+import { BoundedMap } from "./bounded-map";
 import { parseJsLiteral } from "./js-literal";
 
 const BASE_URL = "https://reanime.to";
@@ -557,7 +558,7 @@ export async function decryptFlixStream(
   };
 }
 
-const flixSkipTimesCache = new Map<
+const flixSkipTimesCache = new BoundedMap<
   string,
   {
     intro: { start: number; end: number } | null;
@@ -566,7 +567,7 @@ const flixSkipTimesCache = new Map<
     refDuration: number;
     timestamp: number;
   }
->();
+>(1000);
 
 export async function extractFlixSkipTimes(
   accessId: string,
@@ -766,7 +767,7 @@ export async function getReanimeSkipTimes({
 
 // ---------- API Functions ----------
 
-const reanimeServersCache = new Map<string, { data: any; timestamp: number }>();
+const reanimeServersCache = new BoundedMap<string, { data: any; timestamp: number }>(1000);
 const reanimeServersInFlight = new Map<string, Promise<any>>();
 const SERVERS_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -933,7 +934,7 @@ export interface ReanimeEpisodeSourceItem {
   }>;
 }
 
-const reanimeEpisodeServersCache = new Map<string, { data: ReanimeEpisodeServers; timestamp: number }>();
+const reanimeEpisodeServersCache = new BoundedMap<string, { data: ReanimeEpisodeServers; timestamp: number }>(1000);
 const REANIME_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export async function getReanimeEpisodeServers(
@@ -1005,7 +1006,7 @@ export async function checkReanimeHasDub(
   return srvInfo.hasDub;
 }
 
-const reanimeSourcesCache = new Map<string, { data: ReanimeEpisodeSourceItem[]; timestamp: number }>();
+const reanimeSourcesCache = new BoundedMap<string, { data: ReanimeEpisodeSourceItem[]; timestamp: number }>(1000);
 const reanimeSourcesInFlight = new Map<string, Promise<ReanimeEpisodeSourceItem[]>>();
 const SOURCES_CACHE_TTL_MS = 2 * 60 * 1000;
 
@@ -2152,7 +2153,7 @@ export async function getReanimeTrending(): Promise<ReanimeHomeData["trending"]>
   return home?.trending || [];
 }
 
-const reanimeBackdropCache = new Map<string, { url: string | null; timestamp: number }>();
+const reanimeBackdropCache = new BoundedMap<string, { url: string | null; timestamp: number }>(1000);
 
 export async function getReanimeBackdrop(target: string | number): Promise<string | null> {
   if (!target) return null;

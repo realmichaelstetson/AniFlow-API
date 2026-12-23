@@ -1,3 +1,5 @@
+import { BoundedMap } from "./bounded-map";
+
 export interface TicketData {
   anilistId?: number;
   malId?: number;
@@ -12,4 +14,4 @@ export interface TicketData {
 const globalTickets = global as unknown as { ticketStore?: Map<string, TicketData> };
 
 export const ticketStore: Map<string, TicketData> =
-  globalTickets.ticketStore || (globalTickets.ticketStore = new Map<string, TicketData>());
+  globalTickets.ticketStore || (globalTickets.ticketStore = new BoundedMap<string, TicketData>(10000));

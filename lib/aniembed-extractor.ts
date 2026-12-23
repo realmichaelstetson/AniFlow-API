@@ -70,6 +70,7 @@ export interface AnimexSourceResult {
   headers: Record<string, string> | null;
 }
 
+import { BoundedMap } from "./bounded-map";
 import {
   resilientFetch,
   hasOutboundProxy,
@@ -123,7 +124,7 @@ const PRESEEDED_SLUGS: Array<[number, string]> = [
 ];
 
 // In-memory cache for embed info to avoid hitting aniembed.se repeatedly
-const embedInfoCache = new Map<string, { data: AnimexEmbedInfo; timestamp: number }>();
+const embedInfoCache = new BoundedMap<string, { data: AnimexEmbedInfo; timestamp: number }>(2000);
 const animeSlugCache = new Map<number, string>(PRESEEDED_SLUGS);
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -557,7 +558,7 @@ export interface AnimexEpisodeSourceItem {
   }>;
 }
 
-const animexSourcesCache = new Map<string, { data: AnimexEpisodeSourceItem[]; timestamp: number }>();
+const animexSourcesCache = new BoundedMap<string, { data: AnimexEpisodeSourceItem[]; timestamp: number }>(1000);
 
 /**
  * Fetch all available Animex video source records (SUB & DUB) for an episode.

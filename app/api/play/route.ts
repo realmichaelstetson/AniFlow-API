@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { BoundedMap } from "@/lib/bounded-map";
 import { isSafePublicUrl } from "@/shared/validators";
 import { findAndStream, getReanimeEpisodeSources, isReanimeCloudflareBlocked } from "@/lib/reanime";
 import { resolveAnimexPlayStream, getAnimexEpisodeSources } from "@/lib/aniembed-extractor";
@@ -80,7 +81,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "*",
 };
 
-const sourcesCache = new Map<string, { data: any[]; expiresAt: number }>();
+const sourcesCache = new BoundedMap<string, { data: any[]; expiresAt: number }>(1000);
 const SOURCES_CACHE_TTL = 15 * 60 * 1000; // 15 mins
 
 async function getAllSourcesCached(

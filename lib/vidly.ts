@@ -1,6 +1,7 @@
 import axios from "axios";
 import http from "http";
 import https from "https";
+import { BoundedMap } from "./bounded-map";
 import { getOutboundHttpAgent, getOutboundHttpsAgent, hasOutboundProxy, resilientFetch } from "./proxy-agent";
 import { cleanAudioParam, normalizeLanguage, type NormalizedLanguage } from "./vidly-lang";
 export { cleanAudioParam, normalizeLanguage, type NormalizedLanguage };
@@ -94,8 +95,8 @@ export interface VidlyMediaMeta {
   certification?: string;
 }
 
-const vidlyCache = new Map<string, { data: VidlyKatanaSource[]; expiresAt: number }>();
-const vidlyMediaCache = new Map<string, { sources: VidlyKatanaSource[]; meta: VidlyMediaMeta | null; expiresAt: number }>();
+const vidlyCache = new BoundedMap<string, { data: VidlyKatanaSource[]; expiresAt: number }>(1000);
+const vidlyMediaCache = new BoundedMap<string, { sources: VidlyKatanaSource[]; meta: VidlyMediaMeta | null; expiresAt: number }>(1000);
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 const PARTIAL_CACHE_TTL = 30 * 1000; // 30 seconds for single-source / degraded SSR-only responses
 

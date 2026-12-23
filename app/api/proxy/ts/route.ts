@@ -25,6 +25,7 @@ const XOR_KEY = [
 // Lightweight LRU cache for recently accessed segments to eliminate redundant fetches
 const segmentCache = new Map<string, { buf: Buffer; time: number }>();
 const MAX_CACHE_ENTRIES = 50;
+const MAX_CACHED_SEGMENT_BYTES = 16 * 1024 * 1024;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 function getCachedSegment(url: string): Buffer | null {
@@ -40,6 +41,7 @@ function getCachedSegment(url: string): Buffer | null {
 }
 
 function setCachedSegment(url: string, buf: Buffer) {
+  if (buf.length > MAX_CACHED_SEGMENT_BYTES) return;
   if (segmentCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = segmentCache.keys().next().value;
     if (oldestKey) segmentCache.delete(oldestKey);
