@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
-import http from "http";
-import https from "https";
+import { MAX_MEDIA_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
 import { getFreshStreamToken, fetchBufferWithBypass } from "@/lib/token-refresher";
 import { isStreamTokenExpired } from "@/lib/token-utils";
 import { isSafePublicUrl } from "@/shared/validators";
@@ -9,24 +8,10 @@ import { cleanAudioParam, normalizeLanguage } from "@/lib/vidly";
 
 export const dynamic = "force-dynamic";
 
-const httpAgent = new http.Agent({
-  keepAlive: true,
-  maxSockets: 40,
-  maxFreeSockets: 10,
-  timeout: 30000,
-});
-
-const httpsAgent = new https.Agent({
-  keepAlive: true,
-  maxSockets: 40,
-  maxFreeSockets: 10,
-  timeout: 30000,
-});
-
 const m3u8Axios = axios.create({
-  httpAgent,
-  httpsAgent,
+  ...createGuardedAxiosConfig({ maxSockets: 40 }),
   timeout: 15000,
+  maxContentLength: MAX_MEDIA_BYTES,
 });
 
 const CORS_HEADERS = {

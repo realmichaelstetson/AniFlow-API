@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFreshStreamToken, fetchBufferWithBypass } from "@/lib/token-refresher";
 import { isStreamTokenExpired, replaceStreamToken } from "@/lib/token-utils";
+import { isSafePublicUrl } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +124,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       { error: "Missing url parameter" },
       { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  if (!isSafePublicUrl(targetUrl)) {
+    return NextResponse.json(
+      { error: "Prohibited URL (SSRF protection)" },
+      { status: 403, headers: CORS_HEADERS }
     );
   }
 

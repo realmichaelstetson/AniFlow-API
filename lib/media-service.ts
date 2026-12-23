@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getVidlyMovieSources, getVidlyTvSources, cleanAudioParam, VidlyKatanaSource, fetchVidlyManifestText } from "@/lib/vidly";
 import { getTmdbMovie, getTmdbTv } from "@/lib/tmdb";
 import { buildDownloadPlan, streamDownload } from "@/lib/episode-download";
+import { isSafePublicUrl } from "@/shared/validators";
 
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -63,7 +64,7 @@ function orderMediaCandidates(
 }
 
 async function verifyM3u8DirectUrl(directUrl?: string): Promise<boolean> {
-  if (!directUrl) return false;
+  if (!directUrl || !isSafePublicUrl(directUrl)) return false;
   try {
     const res = await fetch(directUrl, {
       headers: {

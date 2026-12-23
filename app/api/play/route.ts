@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSafePublicUrl } from "@/shared/validators";
 import { findAndStream, getReanimeEpisodeSources, isReanimeCloudflareBlocked } from "@/lib/reanime";
 import { resolveAnimexPlayStream, getAnimexEpisodeSources } from "@/lib/aniembed-extractor";
 import { resolveFromAniListId, resolveFromMalId } from "@/lib/anime-resolver";
@@ -34,6 +35,7 @@ async function isAnimeM3u8CandidateHealthy(videoOrProxyUrl: string, baseUrl: str
   if (!directTarget) return false;
   // XOR-encrypted manifests carry `pk` and auto-refresh via token-refresher on the proxy
   if (pk) return true;
+  if (!isSafePublicUrl(directTarget)) return false;
   try {
     const headers: Record<string, string> = {
       "User-Agent":

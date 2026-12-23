@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import http from "http";
-import https from "https";
 import axios from "axios";
+import { MAX_MEDIA_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
 import { isSafePublicUrl } from "@/shared/validators";
 import { findTsStartOffset, looksLikeTextErrorPayload, isFmp4Buffer } from "@/lib/stream-proxy/media-buffer";
 import { fetchBufferWithBypass } from "@/lib/token-refresher";
 
 export const dynamic = "force-dynamic";
 
-const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50, maxFreeSockets: 10, timeout: 30000 });
-const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50, maxFreeSockets: 10, timeout: 30000 });
-const segmentAxios = axios.create({ httpAgent, httpsAgent, timeout: 15000, responseType: "arraybuffer" });
+const segmentAxios = axios.create({
+  ...createGuardedAxiosConfig({ maxSockets: 50 }),
+  timeout: 15000,
+  responseType: "arraybuffer",
+  maxContentLength: MAX_MEDIA_BYTES,
+});
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",

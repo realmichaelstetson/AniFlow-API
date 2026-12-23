@@ -467,6 +467,13 @@ npm run build
 npm run start
 ```
 
+### Environment Variables
+
+```env
+# Local testing only: lets /api/proxy/* reach streams hosted on localhost
+# ALLOW_LOCAL_PROXY=true
+```
+
 ### Optional Proxy Environment Variables (Cloudflare Bypass on Datacenter Hosts)
 
 If you deploy AniFlow on a cloud/VPS provider whose datacenter IP is flagged by Cloudflare (causing extra Movie/TV servers like `Prism`/`Nimbus`/`Comet`/`Citadel` or `Katana Multi` audio tracks to fail), configure one of the outbound bypass options supported by `lib/proxy-agent.ts` and `lib/vidly.ts`:
