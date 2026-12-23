@@ -2,6 +2,7 @@ import { Readable } from "stream";
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
 import { MAX_TEXT_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
+import { relayContentType } from "@/lib/stream-proxy/content-type";
 import { isSafePublicUrl } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
@@ -204,7 +205,7 @@ export async function GET(request: NextRequest) {
 
     const outHeaders: Record<string, string> = {
       ...CORS_HEADERS,
-      "Content-Type": contentType,
+      "Content-Type": relayContentType(contentType),
       "Cache-Control": isMediaChunk ? "public, max-age=86400, immutable" : "public, max-age=86400",
     };
 

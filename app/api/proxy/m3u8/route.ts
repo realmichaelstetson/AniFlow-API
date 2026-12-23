@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
 import { MAX_MEDIA_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
+import { relayContentType } from "@/lib/stream-proxy/content-type";
 import { getFreshStreamToken, fetchBufferWithBypass } from "@/lib/token-refresher";
 import { isStreamTokenExpired } from "@/lib/token-utils";
 import { isSafePublicUrl } from "@/shared/validators";
@@ -496,7 +497,7 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": String(response.headers["content-type"] || "application/octet-stream"),
+        "Content-Type": relayContentType(response.headers["content-type"]),
         "Cache-Control": "no-cache, no-store, must-revalidate",
       },
     });
