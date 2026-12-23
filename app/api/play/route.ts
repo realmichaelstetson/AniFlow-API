@@ -1,4 +1,7 @@
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { BoundedMap } from "@/lib/bounded-map";
+import { isSafePublicUrl } from "@/shared/validators";
 import { findAndStream, getReanimeEpisodeSources, isReanimeCloudflareBlocked } from "@/lib/reanime";
 import { resolveAnimexPlayStream, getAnimexEpisodeSources } from "@/lib/aniembed-extractor";
 import { resolveFromAniListId, resolveFromMalId } from "@/lib/anime-resolver";
@@ -34,6 +37,7 @@ async function isAnimeM3u8CandidateHealthy(videoOrProxyUrl: string, baseUrl: str
   if (!directTarget) return false;
   // XOR-encrypted manifests carry `pk` and auto-refresh via token-refresher on the proxy
   if (pk) return true;
+  if (!isSafePublicUrl(directTarget)) return false;
   try {
     const headers: Record<string, string> = {
       "User-Agent":
@@ -77,14 +81,13 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "*",
 };
 
-const sourcesCache = new Map<string, { data: any[]; expiresAt: number }>();
+const sourcesCache = new BoundedMap<string, { data: any[]; expiresAt: number }>(1000);
 const SOURCES_CACHE_TTL = 15 * 60 * 1000; // 15 mins
 
 async function getAllSourcesCached(
   targetIdentifier: string | number,
   anilistId: number | null,
-  episode: number,
-  title?: string
+  episode: number
 ): Promise<any[]> {
   const cacheKey = `${targetIdentifier}_ep${episode}`;
   const cached = sourcesCache.get(cacheKey);
@@ -203,10 +206,10 @@ export async function POST(request: NextRequest) {
         ? "sub"
         : "dub"
     ) as "sub" | "dub";
-    const server = body.server || (audio === "dub" ? "katana-dub" : "katana-sub");
-    const startAt = body.startAt || body.progress || 0;
+    const server = String(body.server || (audio === "dub" ? "katana-dub" : "katana-sub")).slice(0, 64);
+    const startAt = Number(body.startAt || body.progress) || 0;
 
-    const ticket = `vh_${Math.random().toString(36).substring(2, 10)}_${Date.now()}`;
+    const ticket = `vh_${randomUUID()}`;
     ticketStore.set(ticket, {
       anilistId: anilistId ? parseInt(String(anilistId), 10) : undefined,
       malId: malId ? parseInt(String(malId), 10) : undefined,
@@ -251,8 +254,8 @@ export async function GET(request: NextRequest) {
     }
 
     const q = searchParams.get("q") || searchParams.get("query") || searchParams.get("title");
-    let rawAnilistId = searchParams.get("anilistId") || searchParams.get("anilist_id");
-    let rawMalId = searchParams.get("malId") || searchParams.get("mal_id");
+    const rawAnilistId = searchParams.get("anilistId") || searchParams.get("anilist_id");
+    const rawMalId = searchParams.get("malId") || searchParams.get("mal_id");
     const episode = parseInt(searchParams.get("episode") || searchParams.get("ep") || "1", 10);
     const rawAudioParam = searchParams.get("audio");
     const dubParam = searchParams.get("dub");

@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import http from "http";
-import https from "https";
 import axios from "axios";
+import { MAX_MEDIA_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
 import { isSafePublicUrl } from "@/shared/validators";
 import { findTsStartOffset, looksLikeTextErrorPayload, isFmp4Buffer } from "@/lib/stream-proxy/media-buffer";
 import { fetchBufferWithBypass } from "@/lib/token-refresher";
 
 export const dynamic = "force-dynamic";
 
-const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50, maxFreeSockets: 10, timeout: 30000 });
-const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50, maxFreeSockets: 10, timeout: 30000 });
-const segmentAxios = axios.create({ httpAgent, httpsAgent, timeout: 15000, responseType: "arraybuffer" });
+const segmentAxios = axios.create({
+  ...createGuardedAxiosConfig({ maxSockets: 50 }),
+  timeout: 15000,
+  responseType: "arraybuffer",
+  maxContentLength: MAX_MEDIA_BYTES,
+});
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +22,7 @@ const CORS_HEADERS = {
 
 const segmentCache = new Map<string, { buf: Uint8Array; time: number }>();
 const MAX_CACHE_ENTRIES = 120;
+const MAX_CACHED_SEGMENT_BYTES = 16 * 1024 * 1024;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 // Concurrent requests for the same segment (hls.js retries, several viewers) share one upstream fetch
@@ -40,6 +43,7 @@ function getCachedSegment(url: string): Uint8Array | null {
 }
 
 function setCachedSegment(url: string, buf: Uint8Array) {
+  if (buf.length > MAX_CACHED_SEGMENT_BYTES) return;
   if (segmentCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = segmentCache.keys().next().value;
     if (oldestKey) segmentCache.delete(oldestKey);

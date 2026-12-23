@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { BoundedMap } from "./bounded-map";
 import { safeFetch } from "./fetch-client";
 
 function padBuffer(str: string, len: number): Buffer {
@@ -40,7 +41,7 @@ export interface BuzzStreamResult {
   outro: { start: number; end: number } | null;
 }
 
-const buzzCache = new Map<string, { data: BuzzStreamResult | null; timestamp: number }>();
+const buzzCache = new BoundedMap<string, { data: BuzzStreamResult | null; timestamp: number }>(2000);
 const BUZZ_CACHE_TTL = 30 * 60 * 1000;
 
 function unwrapPayload(json: any): any {

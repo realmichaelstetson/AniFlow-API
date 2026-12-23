@@ -1,5 +1,7 @@
 import axios from "axios";
 import { resolveAnimeIds } from "./anime-resolver";
+import { BoundedMap } from "./bounded-map";
+import { parseJsLiteral } from "./js-literal";
 
 const BASE_URL = "https://reanime.to";
 
@@ -266,6 +268,12 @@ export function parseFlixChapters(pageData: any): {
 import { isStreamTokenExpired } from "./token-utils";
 export { isStreamTokenExpired };
 
+/** The id can arrive as a request parameter; keep it from addressing other upstream paths. */
+function parseFlixAccessId(accessId: string): string | null {
+  const id = accessId.replace(/^\/e\//, "").split("?")[0];
+  return /^[\w-]+$/.test(id) ? id : null;
+}
+
 export async function decryptFlixStream(
   accessId: string,
   version = 1
@@ -273,7 +281,10 @@ export async function decryptFlixStream(
   if (!accessId || accessId === "undefined" || accessId === "null") {
     throw new Error(`Invalid Flixcloud accessId: "${accessId}"`);
   }
-  const cleanAccessId = accessId.replace(/^\/e\//, "").split("?")[0];
+  const cleanAccessId = parseFlixAccessId(accessId);
+  if (!cleanAccessId) {
+    throw new Error("Invalid Flixcloud accessId");
+  }
   const embedUrl = `https://flixcloud.cc/e/${cleanAccessId}?v=${version}`;
   let html = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -345,8 +356,7 @@ export async function decryptFlixStream(
     throw new Error("Could not parse player payload from flixcloud embed page");
   }
 
-  const fn = new Function("return " + dataMatch[1]);
-  const dataArr = fn();
+  const dataArr = parseJsLiteral(dataMatch[1]) as any[];
   const pageData = dataArr.find(
     (d: any) => d && d.data && d.data.obfuscated_crypto_data
   )?.data;
@@ -548,7 +558,7 @@ export async function decryptFlixStream(
   };
 }
 
-const flixSkipTimesCache = new Map<
+const flixSkipTimesCache = new BoundedMap<
   string,
   {
     intro: { start: number; end: number } | null;
@@ -557,7 +567,7 @@ const flixSkipTimesCache = new Map<
     refDuration: number;
     timestamp: number;
   }
->();
+>(1000);
 
 export async function extractFlixSkipTimes(
   accessId: string,
@@ -571,7 +581,10 @@ export async function extractFlixSkipTimes(
   if (!accessId || accessId === "undefined" || accessId === "null") {
     return { intro: null, outro: null, chapters: [], refDuration: 1440 };
   }
-  const cleanAccessId = accessId.replace(/^\/e\//, "").split("?")[0];
+  const cleanAccessId = parseFlixAccessId(accessId);
+  if (!cleanAccessId) {
+    return { intro: null, outro: null, chapters: [], refDuration: 1440 };
+  }
   const cacheKey = `${cleanAccessId}-v${version}`;
 
   const cached = flixSkipTimesCache.get(cacheKey);
@@ -651,8 +664,7 @@ export async function extractFlixSkipTimes(
   }
 
   try {
-    const fn = new Function("return " + dataMatch[1]);
-    const dataArr = fn();
+    const dataArr = parseJsLiteral(dataMatch[1]) as any[];
     const pageData = dataArr.find(
       (d: any) =>
         d &&
@@ -755,7 +767,7 @@ export async function getReanimeSkipTimes({
 
 // ---------- API Functions ----------
 
-const reanimeServersCache = new Map<string, { data: any; timestamp: number }>();
+const reanimeServersCache = new BoundedMap<string, { data: any; timestamp: number }>(1000);
 const reanimeServersInFlight = new Map<string, Promise<any>>();
 const SERVERS_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -922,7 +934,7 @@ export interface ReanimeEpisodeSourceItem {
   }>;
 }
 
-const reanimeEpisodeServersCache = new Map<string, { data: ReanimeEpisodeServers; timestamp: number }>();
+const reanimeEpisodeServersCache = new BoundedMap<string, { data: ReanimeEpisodeServers; timestamp: number }>(1000);
 const REANIME_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export async function getReanimeEpisodeServers(
@@ -994,7 +1006,7 @@ export async function checkReanimeHasDub(
   return srvInfo.hasDub;
 }
 
-const reanimeSourcesCache = new Map<string, { data: ReanimeEpisodeSourceItem[]; timestamp: number }>();
+const reanimeSourcesCache = new BoundedMap<string, { data: ReanimeEpisodeSourceItem[]; timestamp: number }>(1000);
 const reanimeSourcesInFlight = new Map<string, Promise<ReanimeEpisodeSourceItem[]>>();
 const SOURCES_CACHE_TTL_MS = 2 * 60 * 1000;
 
@@ -2141,7 +2153,7 @@ export async function getReanimeTrending(): Promise<ReanimeHomeData["trending"]>
   return home?.trending || [];
 }
 
-const reanimeBackdropCache = new Map<string, { url: string | null; timestamp: number }>();
+const reanimeBackdropCache = new BoundedMap<string, { url: string | null; timestamp: number }>(1000);
 
 export async function getReanimeBackdrop(target: string | number): Promise<string | null> {
   if (!target) return null;

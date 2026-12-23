@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
-import http from "http";
-import https from "https";
-import { decryptFlixStream, findAndStream } from "@/lib/reanime";
+import { MAX_MEDIA_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
+import { relayContentType } from "@/lib/stream-proxy/content-type";
 import { getFreshStreamToken, fetchBufferWithBypass } from "@/lib/token-refresher";
 import { isStreamTokenExpired } from "@/lib/token-utils";
 import { isSafePublicUrl } from "@/shared/validators";
@@ -10,24 +9,10 @@ import { cleanAudioParam, normalizeLanguage } from "@/lib/vidly";
 
 export const dynamic = "force-dynamic";
 
-const httpAgent = new http.Agent({
-  keepAlive: true,
-  maxSockets: 40,
-  maxFreeSockets: 10,
-  timeout: 30000,
-});
-
-const httpsAgent = new https.Agent({
-  keepAlive: true,
-  maxSockets: 40,
-  maxFreeSockets: 10,
-  timeout: 30000,
-});
-
 const m3u8Axios = axios.create({
-  httpAgent,
-  httpsAgent,
+  ...createGuardedAxiosConfig({ maxSockets: 40 }),
   timeout: 15000,
+  maxContentLength: MAX_MEDIA_BYTES,
 });
 
 const CORS_HEADERS = {
@@ -512,7 +497,7 @@ export async function GET(request: NextRequest) {
       status: 200,
       headers: {
         ...CORS_HEADERS,
-        "Content-Type": String(response.headers["content-type"] || "application/octet-stream"),
+        "Content-Type": relayContentType(response.headers["content-type"]),
         "Cache-Control": "no-cache, no-store, must-revalidate",
       },
     });

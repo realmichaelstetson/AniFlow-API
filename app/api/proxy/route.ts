@@ -1,4 +1,9 @@
+import { Readable } from "stream";
 import { NextRequest, NextResponse } from "next/server";
+import axios from "axios";
+import { MAX_TEXT_BYTES, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
+import { relayContentType } from "@/lib/stream-proxy/content-type";
+import { isSafePublicUrl } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -7,6 +12,41 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
+
+const proxyAxios = axios.create({
+  ...createGuardedAxiosConfig({ maxSockets: 50 }),
+  responseType: "stream",
+  validateStatus: () => true,
+});
+
+// Connection-level headers belong to our own upstream request, not to the caller
+const RESERVED_HEADERS = /^(?:host|connection|content-length|transfer-encoding|upgrade|te|trailer|expect|proxy-.*)$/i;
+
+/** Decodes the base64 JSON `h` parameter into upstream header overrides. */
+function parseHeaderOverrides(encoded: string): Record<string, string> {
+  try {
+    const decoded: unknown = JSON.parse(Buffer.from(encoded, "base64").toString("utf8"));
+    if (!decoded || typeof decoded !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(decoded).filter(
+        ([name, value]) => typeof value === "string" && !RESERVED_HEADERS.test(name)
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
+async function readText(stream: Readable): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > MAX_TEXT_BYTES) throw new Error("Upstream playlist is too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 export async function OPTIONS() {
   return new NextResponse(null, {
@@ -71,20 +111,23 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (!isSafePublicUrl(targetUrl)) {
+    return NextResponse.json(
+      { error: "Prohibited URL (SSRF protection)" },
+      { status: 403, headers: CORS_HEADERS }
+    );
+  }
+
   const hParam = searchParams.get("h");
   const upstreamHeaders: Record<string, string> = {
     Accept: "*/*",
     "User-Agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
     "Accept-Language": "en-US,en;q=0.9",
+    // Content-Length and Range are relayed as-is, so the body must not be recompressed
+    "Accept-Encoding": "identity",
+    ...(hParam ? parseHeaderOverrides(hParam) : {}),
   };
-
-  if (hParam) {
-    try {
-      const decoded = JSON.parse(Buffer.from(hParam, "base64").toString("utf8"));
-      Object.assign(upstreamHeaders, decoded);
-    } catch {}
-  }
 
   const referer = searchParams.get("referer");
   if (referer) {
@@ -102,39 +145,41 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(targetUrl, {
+    const upstream = await proxyAxios.get<Readable>(targetUrl, {
       headers: upstreamHeaders,
-      redirect: "follow",
+      signal: request.signal,
     });
+    const upstreamHeader = (name: string): string | null => {
+      const value = upstream.headers[name];
+      return value === undefined || value === null ? null : String(value);
+    };
 
-    if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => "");
+    if (upstream.status < 200 || upstream.status >= 300) {
+      upstream.data.destroy();
       return NextResponse.json(
-        { error: `Upstream returned ${upstream.status}: ${errText.slice(0, 100)}` },
+        { error: `Upstream returned ${upstream.status}` },
         { status: upstream.status === 404 ? 404 : 502, headers: CORS_HEADERS }
       );
     }
 
-    const ct = upstream.headers.get("content-type") ?? "";
+    const ct = upstreamHeader("content-type") ?? "";
     const looksLikeHls =
       ct.toLowerCase().includes("mpegurl") ||
       targetUrl.split("?")[0].toLowerCase().endsWith(".m3u8");
 
     if (looksLikeHls) {
-      const text = await upstream.text();
-      if (text.trim().startsWith("#EXTM3U") || looksLikeHls) {
-        const proxyBase = `${request.nextUrl.origin}/api/proxy`;
-        const rewritten = rewriteHls(text, targetUrl, proxyBase, hParam ?? undefined);
+      const text = await readText(upstream.data);
+      const proxyBase = `${request.nextUrl.origin}/api/proxy`;
+      const rewritten = rewriteHls(text, targetUrl, proxyBase, hParam ?? undefined);
 
-        return new NextResponse(rewritten, {
-          status: upstream.status,
-          headers: {
-            ...CORS_HEADERS,
-            "Content-Type": "application/vnd.apple.mpegurl",
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-          },
-        });
-      }
+      return new NextResponse(rewritten, {
+        status: upstream.status,
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": "application/vnd.apple.mpegurl",
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
+      });
     }
 
     const ctOverride = searchParams.get("ct");
@@ -160,18 +205,18 @@ export async function GET(request: NextRequest) {
 
     const outHeaders: Record<string, string> = {
       ...CORS_HEADERS,
-      "Content-Type": contentType,
+      "Content-Type": relayContentType(contentType),
       "Cache-Control": isMediaChunk ? "public, max-age=86400, immutable" : "public, max-age=86400",
     };
 
-    const cl = upstream.headers.get("content-length");
+    const cl = upstreamHeader("content-length");
     if (cl) outHeaders["Content-Length"] = cl;
-    const cr = upstream.headers.get("content-range");
+    const cr = upstreamHeader("content-range");
     if (cr) outHeaders["Content-Range"] = cr;
-    const ar = upstream.headers.get("accept-ranges");
+    const ar = upstreamHeader("accept-ranges");
     outHeaders["Accept-Ranges"] = ar ?? "bytes";
 
-    return new NextResponse(upstream.body, {
+    return new NextResponse(Readable.toWeb(upstream.data) as ReadableStream<Uint8Array>, {
       status: upstream.status,
       headers: outHeaders,
     });

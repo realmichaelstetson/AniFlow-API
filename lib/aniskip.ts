@@ -1,4 +1,5 @@
 import axios, { AxiosRequestConfig } from "axios";
+import { BoundedMap } from "./bounded-map";
 import { safeFetch, BROWSER_USER_AGENT } from "./fetch-client";
 import { getAxiosProxyConfig, isUpstreamProxyConfigured } from "./proxy-agent";
 
@@ -57,7 +58,7 @@ interface CacheEntry {
   };
 }
 
-const SKIP_CACHE = new Map<string, CacheEntry>();
+const SKIP_CACHE = new BoundedMap<string, CacheEntry>(5000);
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 // In-memory cache for AniList ID -> MAL ID
@@ -193,12 +194,12 @@ export async function fetchAniSkipFromUpstream(
   try {
     const defaultProxy = isUpstreamProxyConfigured();
     response = await doFetch(defaultProxy);
-  } catch (err: any) {
+  } catch {
     // If direct failed and proxy was not used, try proxy fallback
     if (!proxyUsed) {
       try {
         response = await doFetch(true);
-      } catch (proxyErr: any) {
+      } catch {
         // Last attempt with safeFetch native
         try {
           const sfRes = await safeFetch(upstreamUrl, { timeoutMs: 8000 });

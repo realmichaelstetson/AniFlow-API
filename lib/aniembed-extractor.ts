@@ -8,9 +8,6 @@
 const ANIEMBED_BASE = "https://aniembed.se";
 const API_BASE = "https://pp.animex.one";
 
-// XOR key used by AniEmbed CDN proxy
-const XOR_KEY = "10b06cdc1ca48c9fb0b94af97cc040cf";
-
 // Providers that are non-functional, expired, or banned in sandboxed iframes
 export const BLOCKED_ANIMEX_PROVIDERS = new Set([
   "loli",
@@ -73,11 +70,10 @@ export interface AnimexSourceResult {
   headers: Record<string, string> | null;
 }
 
+import { BoundedMap } from "./bounded-map";
 import {
-  getOutboundHttpsAgent,
   resilientFetch,
   hasOutboundProxy,
-  isCloudflareChallenge,
 } from "./proxy-agent";
 
 // Pre-seeded slugs for popular anime to bypass cloud scraping latency/Cloudflare blocks
@@ -128,7 +124,7 @@ const PRESEEDED_SLUGS: Array<[number, string]> = [
 ];
 
 // In-memory cache for embed info to avoid hitting aniembed.se repeatedly
-const embedInfoCache = new Map<string, { data: AnimexEmbedInfo; timestamp: number }>();
+const embedInfoCache = new BoundedMap<string, { data: AnimexEmbedInfo; timestamp: number }>(2000);
 const animeSlugCache = new Map<number, string>(PRESEEDED_SLUGS);
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -189,8 +185,7 @@ export async function getServers(slug: string, episode: number): Promise<{
  */
 export async function getEmbedInfo(
   anilistId: number,
-  episode: number,
-  title?: string
+  episode: number
 ): Promise<AnimexEmbedInfo> {
   const cacheKey = `${anilistId}-${episode}`;
   const cached = embedInfoCache.get(cacheKey);
@@ -199,7 +194,7 @@ export async function getEmbedInfo(
   }
 
   const numId = typeof anilistId === "number" ? anilistId : parseInt(String(anilistId), 10);
-  let knownSlug = animeSlugCache.get(numId);
+  const knownSlug = animeSlugCache.get(numId);
 
   if (knownSlug) {
     let servers = { subProviders: [] as AnimexProvider[], dubProviders: [] as AnimexProvider[] };
@@ -390,7 +385,6 @@ export async function resolveAnimexPlayStream({
   type = "sub",
   provider,
   slug,
-  title,
 }: {
   anilistId: number;
   episode: number;
@@ -414,7 +408,7 @@ export async function resolveAnimexPlayStream({
       }
     }
   } else {
-    const info = await getEmbedInfo(anilistId, episode, title);
+    const info = await getEmbedInfo(anilistId, episode);
     targetSlug = info.slug;
     subProviders = info.subProviders;
     dubProviders = info.dubProviders;
@@ -564,7 +558,7 @@ export interface AnimexEpisodeSourceItem {
   }>;
 }
 
-const animexSourcesCache = new Map<string, { data: AnimexEpisodeSourceItem[]; timestamp: number }>();
+const animexSourcesCache = new BoundedMap<string, { data: AnimexEpisodeSourceItem[]; timestamp: number }>(1000);
 
 /**
  * Fetch all available Animex video source records (SUB & DUB) for an episode.

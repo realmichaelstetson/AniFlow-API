@@ -1,16 +1,14 @@
 import axios from "axios";
 import http from "http";
 import https from "https";
+import { BoundedMap } from "./bounded-map";
 import { getOutboundHttpAgent, getOutboundHttpsAgent, hasOutboundProxy, resilientFetch } from "./proxy-agent";
 import { cleanAudioParam, normalizeLanguage, type NormalizedLanguage } from "./vidly-lang";
 export { cleanAudioParam, normalizeLanguage, type NormalizedLanguage };
 
 const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000 });
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000 });
-const http4Agent = new http.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000, family: 4 } as any);
-const https4Agent = new https.Agent({ keepAlive: true, maxSockets: 30, timeout: 15000, family: 4 } as any);
 const vidlyAxios = axios.create({ httpAgent, httpsAgent, timeout: 12000 });
-const vidlyAxios4 = axios.create({ httpAgent: http4Agent, httpsAgent: https4Agent, timeout: 12000 });
 
 const OUTBOUND_PROXY_URL =
   process.env.OUTBOUND_PROXY_URL ||
@@ -97,8 +95,8 @@ export interface VidlyMediaMeta {
   certification?: string;
 }
 
-const vidlyCache = new Map<string, { data: VidlyKatanaSource[]; expiresAt: number }>();
-const vidlyMediaCache = new Map<string, { sources: VidlyKatanaSource[]; meta: VidlyMediaMeta | null; expiresAt: number }>();
+const vidlyCache = new BoundedMap<string, { data: VidlyKatanaSource[]; expiresAt: number }>(1000);
+const vidlyMediaCache = new BoundedMap<string, { sources: VidlyKatanaSource[]; meta: VidlyMediaMeta | null; expiresAt: number }>(1000);
 const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 const PARTIAL_CACHE_TTL = 30 * 1000; // 30 seconds for single-source / degraded SSR-only responses
 

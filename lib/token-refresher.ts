@@ -1,33 +1,14 @@
 import axios from "axios";
-import http from "http";
-import https from "https";
+import { BoundedMap } from "./bounded-map";
 import { decryptFlixStream, findAndStream } from "./reanime";
-import {
-  extractStreamToken,
-  extractStreamVideoId,
-  replaceStreamToken,
-  isStreamTokenExpired,
-} from "./token-utils";
+import { MAX_MEDIA_BYTES, assertPublicHost, createGuardedAxiosConfig, guardedGotOptions } from "./ssrf-guard";
+import { replaceStreamToken, isStreamTokenExpired } from "./token-utils";
 
 // Persistent keep-alive agents for proxying
-const httpAgent = new http.Agent({
-  keepAlive: true,
-  maxSockets: 60,
-  maxFreeSockets: 20,
-  timeout: 30000,
-});
-
-const httpsAgent = new https.Agent({
-  keepAlive: true,
-  maxSockets: 60,
-  maxFreeSockets: 20,
-  timeout: 30000,
-});
-
 const defaultAxios = axios.create({
-  httpAgent,
-  httpsAgent,
+  ...createGuardedAxiosConfig({ maxSockets: 60, maxFreeSockets: 20 }),
   timeout: 15000,
+  maxContentLength: MAX_MEDIA_BYTES,
 });
 
 // Dynamic got-scraping loader for bypassing Cloudflare & datacenter TLS blocks
@@ -51,65 +32,31 @@ interface CachedKey {
   key: Buffer;
   timestamp: number;
 }
-const keyCache = new Map<string, CachedKey>();
+const keyCache = new BoundedMap<string, CachedKey>(5000);
 const KEY_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-function normalizeKeyCacheKey(urlStr: string): string {
-  try {
-    const u = new URL(urlStr);
-    return `${u.pathname}`;
-  } catch {
-    return urlStr.split("?")[0];
-  }
+/**
+ * Keys are shared between mirrors of one site (fetch7/8/9.flixcloud.cc) but never across sites,
+ * so a key served by an arbitrary host cannot replace the one cached for a real stream.
+ */
+function keyCacheId(targetUrl: string): string {
+  const { hostname, pathname } = new URL(targetUrl);
+  return `${hostname.split(".").slice(-2).join(".")}${pathname}`;
 }
 
-export function cacheDecryptionKey(targetUrl: string, keyBuf: Buffer, videoId?: string | null) {
-  if (!keyBuf || keyBuf.length === 0) return;
-  const now = Date.now();
-  const entry: CachedKey = { key: keyBuf, timestamp: now };
-
-  keyCache.set(targetUrl, entry);
-  const normalized = normalizeKeyCacheKey(targetUrl);
-  keyCache.set(normalized, entry);
-
-  if (videoId) {
-    keyCache.set(`vid:${videoId}`, entry);
-  }
-  const extractedVid = extractStreamVideoId(targetUrl);
-  if (extractedVid) {
-    keyCache.set(`vid:${extractedVid}`, entry);
-  }
+function cacheDecryptionKey(targetUrl: string, key: Buffer) {
+  keyCache.set(keyCacheId(targetUrl), { key, timestamp: Date.now() });
 }
 
-export function getCachedDecryptionKey(targetUrl: string, videoId?: string | null): Buffer | null {
-  const check = (key: string): Buffer | null => {
-    const entry = keyCache.get(key);
-    if (!entry) return null;
-    if (Date.now() - entry.timestamp > KEY_CACHE_TTL_MS) {
-      keyCache.delete(key);
-      return null;
-    }
-    return entry.key;
-  };
-
-  const direct = check(targetUrl);
-  if (direct) return direct;
-
-  const normalized = check(normalizeKeyCacheKey(targetUrl));
-  if (normalized) return normalized;
-
-  if (videoId) {
-    const byVid = check(`vid:${videoId}`);
-    if (byVid) return byVid;
+function getCachedDecryptionKey(targetUrl: string): Buffer | null {
+  const id = keyCacheId(targetUrl);
+  const entry = keyCache.get(id);
+  if (!entry) return null;
+  if (Date.now() - entry.timestamp > KEY_CACHE_TTL_MS) {
+    keyCache.delete(id);
+    return null;
   }
-
-  const extractedVid = extractStreamVideoId(targetUrl);
-  if (extractedVid) {
-    const byExtractedVid = check(`vid:${extractedVid}`);
-    if (byExtractedVid) return byExtractedVid;
-  }
-
-  return null;
+  return entry.key;
 }
 
 // ----------------------------------------------------
@@ -124,7 +71,7 @@ interface CachedToken {
   timestamp: number;
 }
 
-const tokenCache = new Map<string, CachedToken>();
+const tokenCache = new BoundedMap<string, CachedToken>(5000);
 const inFlightTokens = new Map<string, Promise<CachedToken | null>>();
 
 function parseTokenExpiry(tokenStr: string): number {
@@ -142,19 +89,12 @@ function parseTokenExpiry(tokenStr: string): number {
   return Date.now() + 30 * 60 * 1000; // fallback 30 mins
 }
 
-export function storeStreamToken(
-  identifiers: { aid?: string | null; videoId?: string | null; q?: string | null; ep?: number },
-  tokenInfo: { token: string; host: string; hls: string; pk?: string }
-) {
-  const exp = parseTokenExpiry(tokenInfo.token);
-  const entry: CachedToken = {
-    ...tokenInfo,
-    exp,
-    timestamp: Date.now(),
-  };
-
+/**
+ * Caches a token under the identifiers it was actually resolved from. Never pass along other
+ * request parameters: they are unverified and would attach the token to an unrelated episode.
+ */
+function storeStreamToken(identifiers: { aid?: string | null; q?: string; ep?: number }, entry: CachedToken) {
   if (identifiers.aid) tokenCache.set(`aid:${identifiers.aid}`, entry);
-  if (identifiers.videoId) tokenCache.set(`vid:${identifiers.videoId}`, entry);
   if (identifiers.q && identifiers.ep) tokenCache.set(`q:${identifiers.q}_ep${identifiers.ep}`, entry);
 }
 
@@ -165,10 +105,9 @@ export async function getFreshStreamToken(options: {
   ep?: number;
   server?: string;
   audio?: string;
-  videoId?: string | null;
   forceFresh?: boolean;
 }): Promise<CachedToken | null> {
-  const { aid, v = 2, q, ep = 1, server = "HD-1", audio = "sub", videoId, forceFresh = false } = options;
+  const { aid, v = 2, q, ep = 1, server = "HD-1", audio = "sub", forceFresh = false } = options;
 
   // 1. Check cache if not forcing fresh
   if (!forceFresh) {
@@ -186,10 +125,6 @@ export async function getFreshStreamToken(options: {
       const c = checkToken(`aid:${aid}`);
       if (c) return c;
     }
-    if (videoId) {
-      const c = checkToken(`vid:${videoId}`);
-      if (c) return c;
-    }
     if (q && ep) {
       const c = checkToken(`q:${q}_ep${ep}`);
       if (c) return c;
@@ -197,10 +132,10 @@ export async function getFreshStreamToken(options: {
   }
 
   // 2. Deduplicate concurrent refreshes using in-flight map
-  const dedupKey = aid ? `aid:${aid}` : q && ep ? `q:${q}_ep${ep}_${server}` : videoId ? `vid:${videoId}` : "";
+  const dedupKey = aid ? `aid:${aid}` : q && ep ? `q:${q}_ep${ep}_${server}` : "";
   if (!dedupKey) return null;
 
-  let existingPromise = inFlightTokens.get(dedupKey);
+  const existingPromise = inFlightTokens.get(dedupKey);
   if (existingPromise) {
     return existingPromise;
   }
@@ -225,7 +160,7 @@ export async function getFreshStreamToken(options: {
                 exp: parseTokenExpiry(token),
                 timestamp: Date.now(),
               };
-              storeStreamToken({ aid, videoId, q, ep }, res);
+              storeStreamToken({ aid }, res);
               return res;
             }
           }
@@ -258,7 +193,7 @@ export async function getFreshStreamToken(options: {
                 exp: parseTokenExpiry(token),
                 timestamp: Date.now(),
               };
-              storeStreamToken({ aid: matching.access_id || aid, videoId, q, ep }, res);
+              storeStreamToken({ aid: matching.access_id, q, ep }, res);
               return res;
             }
           }
@@ -278,7 +213,7 @@ export async function getFreshStreamToken(options: {
 }
 
 // ----------------------------------------------------
-// 3. Resilient Binary Fetcher (got-scraping + fallback)
+// 3. Resilient Binary Fetcher (got-scraping + axios fallback)
 // ----------------------------------------------------
 export async function fetchBufferWithBypass(
   url: string,
@@ -298,6 +233,12 @@ export async function fetchBufferWithBypass(
     headers: customHeaders,
   } = options;
 
+  try {
+    await assertPublicHost(url);
+  } catch {
+    return null;
+  }
+
   const reqHeaders: Record<string, string> = customHeaders || {
     "User-Agent": userAgent,
     Referer: referer,
@@ -309,7 +250,15 @@ export async function fetchBufferWithBypass(
   try {
     const got = await getGotScraping();
     if (got) {
-      const baseOpts: any = {
+      const gotBuffer = async (extraOptions: Record<string, unknown> = {}) => {
+        const pending = got(url, { ...baseOpts, ...extraOptions });
+        pending.on("downloadProgress", (progress: { transferred: number }) => {
+          if (progress.transferred > MAX_MEDIA_BYTES) pending.cancel();
+        });
+        return pending;
+      };
+      const baseOpts = {
+        ...guardedGotOptions,
         responseType: "buffer",
         headers: reqHeaders,
         http2: true,
@@ -317,10 +266,10 @@ export async function fetchBufferWithBypass(
         timeout: { request: timeoutMs },
         retry: { limit: 1 },
       };
-      let res: any = await got(url, baseOpts);
+      let res: any = await gotBuffer();
       if (!res || res.statusCode >= 400) {
         try {
-          const ipv4Res = await got(url, { ...baseOpts, dnsLookupIpVersion: 4 });
+          const ipv4Res = await gotBuffer({ dnsLookupIpVersion: 4 });
           if (ipv4Res && ipv4Res.statusCode < 400 && ipv4Res.rawBody?.length > 0) {
             res = ipv4Res;
           }
@@ -354,27 +303,8 @@ export async function fetchBufferWithBypass(
     }
   } catch (err: any) {
     const status = err?.response?.status;
-    if (status === 401 || status === 403 || status === 410) {
-      return { buffer: Buffer.alloc(0), statusCode: status };
-    }
+    if (status) return { buffer: Buffer.alloc(0), statusCode: status };
   }
-
-  // 3. Native fetch fallback
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const fRes = await fetch(url, {
-      signal: controller.signal,
-      headers: reqHeaders,
-    });
-    clearTimeout(timer);
-
-    if (fRes.ok) {
-      const ab = await fRes.arrayBuffer();
-      return { buffer: Buffer.from(ab), statusCode: fRes.status };
-    }
-    return { buffer: Buffer.alloc(0), statusCode: fRes.status };
-  } catch {}
 
   return null;
 }
@@ -393,12 +323,11 @@ export async function getOrRefreshDecryptionKey(options: {
   referer?: string;
   origin?: string;
 }): Promise<Buffer | null> {
-  let { targetUrl, aid, v = 2, q, ep = 1, server = "HD-1", audio = "sub", referer, origin } = options;
-
-  const videoId = extractStreamVideoId(targetUrl);
+  let { targetUrl } = options;
+  const { aid, v = 2, q, ep = 1, server = "HD-1", audio = "sub", referer, origin } = options;
 
   // Step 1: Check memory cache (instant 0ms response)
-  const cached = getCachedDecryptionKey(targetUrl, videoId);
+  const cached = getCachedDecryptionKey(targetUrl);
   if (cached) {
     return cached;
   }
@@ -413,7 +342,6 @@ export async function getOrRefreshDecryptionKey(options: {
       ep,
       server,
       audio,
-      videoId,
       forceFresh: true,
     });
     if (freshToken) {
@@ -444,7 +372,7 @@ export async function getOrRefreshDecryptionKey(options: {
   // Step 3: Attempt initial fetch
   let keyBuf = await tryFetchKey(targetUrl);
   if (keyBuf) {
-    cacheDecryptionKey(targetUrl, keyBuf, videoId);
+    cacheDecryptionKey(targetUrl, keyBuf);
     return keyBuf;
   }
 
@@ -457,7 +385,6 @@ export async function getOrRefreshDecryptionKey(options: {
     ep,
     server,
     audio,
-    videoId,
     forceFresh: true,
   });
 
@@ -466,8 +393,8 @@ export async function getOrRefreshDecryptionKey(options: {
     keyBuf = await tryFetchKey(freshKeyUrl);
     if (keyBuf) {
       console.log(`[TokenRefresher] Decryption key successfully retrieved after token refresh!`);
-      cacheDecryptionKey(targetUrl, keyBuf, videoId);
-      cacheDecryptionKey(freshKeyUrl, keyBuf, videoId);
+      cacheDecryptionKey(targetUrl, keyBuf);
+      cacheDecryptionKey(freshKeyUrl, keyBuf);
       return keyBuf;
     }
   }

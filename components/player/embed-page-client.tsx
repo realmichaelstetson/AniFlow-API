@@ -24,7 +24,6 @@ export function EmbedPageClient({
   seasonNumber: propSeason,
   episodeNumber: propEpisode,
   audio: propAudio,
-  ticket: propTicket,
 }: EmbedPageClientProps) {
   const searchParams = useSearchParams();
 
@@ -44,7 +43,7 @@ export function EmbedPageClient({
 
   // Query parameter overrides
   const isJa = normEffectiveAudio.code === "ja";
-  let server =
+  const server =
     searchParams.get("server") ||
     (effectiveMediaType === "anime"
       ? isJa

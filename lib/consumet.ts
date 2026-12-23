@@ -47,7 +47,7 @@ export function isRealVideoStream(url?: string | null): boolean {
 
 function getConsumetAnime() {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const ext = require("@consumet/extensions");
     return ext.ANIME || null;
   } catch (err: any) {
@@ -175,9 +175,6 @@ export const CONSUMET_PROVIDERS: ConsumetProviderMeta[] = [
     languages: ["sub"],
   },
 ];
-
-// Configurable Consumet API Base URL (per https://docs.consumet.org/)
-const DEFAULT_CONSUMET_API_URL = process.env.CONSUMET_API_URL || "https://api.consumet.org";
 
 /**
  * Normalizes title for search across Consumet providers
@@ -738,8 +735,6 @@ export async function resolveConsumetByProvider(
 export async function resolveConsumetStreams({
   animeTitle,
   episodeNumber,
-  anilistId,
-  malId,
   seasonNumber,
   providerFilter,
 }: {

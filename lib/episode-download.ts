@@ -1,7 +1,7 @@
 /**
  * Episode downloader used by /api/download.
  *
- * Segments are fetched in parallel through our own HLS proxy (so token refresh, referers
+ * Segments are loaded in parallel through our own HLS proxy handlers (so token refresh, referers
  * and key resolution are reused), decrypted in-process when the playlist uses AES-128,
  * and handed to ffmpeg over pipes to be remuxed into a single fragmented MP4.
  * ffmpeg never touches the network, it only copies streams.
@@ -13,6 +13,7 @@ import { spawn, spawnSync } from "child_process";
 import crypto from "crypto";
 import { once } from "events";
 import type { Writable } from "stream";
+import { fetchStreamResource, type StreamResource } from "@/lib/stream-proxy/internal-fetch";
 import { findTsStartOffset } from "@/lib/stream-proxy/media-buffer";
 import { cleanAudioParam, normalizeLanguage } from "@/lib/vidly";
 
@@ -70,13 +71,16 @@ function parseAttributes(line: string): Record<string, string> {
   return attrs;
 }
 
-async function fetchWithTimeout(url: string, signal?: AbortSignal): Promise<Response> {
+async function fetchWithTimeout(url: string, signal?: AbortSignal): Promise<StreamResource> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   const onAbort = () => ctrl.abort();
   signal?.addEventListener("abort", onAbort);
+  const aborted = new Promise<never>((_, reject) => {
+    ctrl.signal.addEventListener("abort", () => reject(new Error("Request aborted or timed out")));
+  });
   try {
-    return await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+    return await Promise.race([fetchStreamResource(url, ctrl.signal), aborted]);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
@@ -86,7 +90,7 @@ async function fetchWithTimeout(url: string, signal?: AbortSignal): Promise<Resp
 async function fetchText(url: string, signal?: AbortSignal): Promise<{ text: string; finalUrl: string }> {
   const res = await fetchWithTimeout(url, signal);
   if (!res.ok) throw new Error(`Playlist request failed (${res.status})`);
-  return { text: await res.text(), finalUrl: res.url || url };
+  return { text: res.body.toString("utf8"), finalUrl: res.url };
 }
 
 function parseMaster(text: string, baseUrl: string) {
@@ -222,7 +226,7 @@ async function fetchBytes(url: string, signal?: AbortSignal): Promise<Buffer> {
     try {
       const res = await fetchWithTimeout(url, signal);
       if (!res.ok) throw new Error(`Segment request failed (${res.status})`);
-      return Buffer.from(await res.arrayBuffer());
+      return res.body;
     } catch (err) {
       lastErr = err;
       await new Promise((r) => setTimeout(r, Math.min(500 * 2 ** attempt, 5000)));

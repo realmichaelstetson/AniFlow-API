@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import axios from "axios";
+import { MAX_TEXT_BYTES, assertSafeUrl, createGuardedAxiosConfig } from "@/lib/ssrf-guard";
+import { isSafePublicUrl } from "@/shared/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +10,13 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "*",
 };
+
+const subtitleAxios = axios.create({
+  ...createGuardedAxiosConfig({ maxSockets: 40 }),
+  responseType: "text",
+  timeout: 10000,
+  maxContentLength: MAX_TEXT_BYTES,
+});
 
 export async function OPTIONS() {
   return new NextResponse(null, {
@@ -114,6 +123,13 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  if (!isSafePublicUrl(targetUrl)) {
+    return NextResponse.json(
+      { error: "Prohibited URL (SSRF protection)" },
+      { status: 403, headers: CORS_HEADERS }
+    );
+  }
+
   try {
     const customReferer = searchParams.get("referer");
     const customOrigin = searchParams.get("origin");
@@ -158,11 +174,7 @@ export async function GET(request: NextRequest) {
       reqHeaders["Origin"] = customOrigin;
     }
 
-    const response = await axios.get(targetUrl, {
-      responseType: "text",
-      timeout: 10000,
-      headers: reqHeaders,
-    });
+    const response = await subtitleAxios.get(targetUrl, { headers: reqHeaders });
 
     let rawContent: string = response.data || "";
 
@@ -184,11 +196,8 @@ export async function GET(request: NextRequest) {
         const fetchedParts = await Promise.all(
           segUrls.slice(0, 20).map(async (u) => {
             try {
-              const segRes = await axios.get(u, {
-                responseType: "text",
-                timeout: 10000,
-                headers: reqHeaders,
-              });
+              assertSafeUrl(u);
+              const segRes = await subtitleAxios.get(u, { headers: reqHeaders });
               return typeof segRes.data === "string" ? segRes.data : "";
             } catch {
               return "";
@@ -223,7 +232,7 @@ export async function GET(request: NextRequest) {
         "Cache-Control": "public, max-age=86400, s-maxage=86400",
       },
     });
-  } catch (err: any) {
+  } catch {
     return new NextResponse("Failed to load subtitle", {
       status: 502,
       headers: {

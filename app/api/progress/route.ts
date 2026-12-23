@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { BoundedMap } from "@/lib/bounded-map";
 
 export const dynamic = "force-dynamic";
 
@@ -15,28 +16,53 @@ export async function OPTIONS() {
   });
 }
 
-// In-memory progress cache (keyed by client IP / user identifier + anilistId + episode)
-const progressStore = new Map<string, any>();
+interface ProgressRecord {
+  currentTime: number;
+  duration: number;
+  percent: number;
+  anilistId: number | null;
+  malId: number | null;
+  episode: number;
+  audio: string;
+  completed: boolean;
+  updatedAt: number;
+}
+
+// In-memory progress cache, keyed by title + episode + audio (shared by all viewers)
+const progressStore = new BoundedMap<string, ProgressRecord>(10000);
+
+/** Coerces a client value to a finite number, so records and keys stay small and predictable. */
+function toNumber(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function normalizeAudio(value: unknown): string {
+  return String(value || "sub").slice(0, 32);
+}
+
+function progressKey(id: unknown, episode: unknown, audio: unknown): string {
+  return `${toNumber(id) || "unknown"}_${toNumber(episode) || 1}_${normalizeAudio(audio)}`;
+}
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { currentTime, duration, percent, anilistId, malId, episode, audio, completed } = body;
 
-    const key = `${anilistId || malId || "unknown"}_${episode || 1}_${audio || "sub"}`;
-    const record = {
-      currentTime: Number(currentTime) || 0,
-      duration: Number(duration) || 0,
-      percent: Number(percent) || 0,
-      anilistId: anilistId ? Number(anilistId) : null,
-      malId: malId ? Number(malId) : null,
-      episode: Number(episode) || 1,
-      audio: audio || "sub",
+    const record: ProgressRecord = {
+      currentTime: toNumber(currentTime),
+      duration: toNumber(duration),
+      percent: toNumber(percent),
+      anilistId: toNumber(anilistId) || null,
+      malId: toNumber(malId) || null,
+      episode: toNumber(episode) || 1,
+      audio: normalizeAudio(audio),
       completed: Boolean(completed),
       updatedAt: Date.now(),
     };
 
-    progressStore.set(key, record);
+    progressStore.set(progressKey(anilistId || malId, episode, audio), record);
 
     return NextResponse.json(
       {
@@ -46,9 +72,9 @@ export async function POST(request: NextRequest) {
       },
       { status: 200, headers: CORS_HEADERS }
     );
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: err.message || "Failed to save progress" },
+      { success: false, error: "Failed to save progress" },
       { status: 400, headers: CORS_HEADERS }
     );
   }
@@ -61,8 +87,7 @@ export async function GET(request: NextRequest) {
   const episode = searchParams.get("episode") || "1";
   const audio = searchParams.get("audio") || "sub";
 
-  const key = `${anilistId || malId || "unknown"}_${episode}_${audio}`;
-  const record = progressStore.get(key);
+  const record = progressStore.get(progressKey(anilistId || malId, episode, audio));
 
   return NextResponse.json(
     {

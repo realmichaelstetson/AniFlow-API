@@ -467,6 +467,17 @@ npm run build
 npm run start
 ```
 
+### Environment Variables
+
+Copy `.env.example` to `.env.local` and set your own [TMDB API key](https://www.themoviedb.org/settings/api). Without it, streams still play but movie and TV titles, posters and descriptions may be missing.
+
+```env
+TMDB_API_KEY=your_tmdb_api_key
+
+# Local testing only: lets /api/proxy/* reach streams hosted on localhost
+# ALLOW_LOCAL_PROXY=true
+```
+
 ### Optional Proxy Environment Variables (Cloudflare Bypass on Datacenter Hosts)
 
 If you deploy AniFlow on a cloud/VPS provider whose datacenter IP is flagged by Cloudflare (causing extra Movie/TV servers like `Prism`/`Nimbus`/`Comet`/`Citadel` or `Katana Multi` audio tracks to fail), configure one of the outbound bypass options supported by `lib/proxy-agent.ts` and `lib/vidly.ts`:
