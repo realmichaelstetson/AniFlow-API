@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isSafePublicUrl } from "@/shared/validators";
 import { findAndStream, getReanimeEpisodeSources, isReanimeCloudflareBlocked } from "@/lib/reanime";
@@ -204,10 +205,10 @@ export async function POST(request: NextRequest) {
         ? "sub"
         : "dub"
     ) as "sub" | "dub";
-    const server = body.server || (audio === "dub" ? "katana-dub" : "katana-sub");
-    const startAt = body.startAt || body.progress || 0;
+    const server = String(body.server || (audio === "dub" ? "katana-dub" : "katana-sub")).slice(0, 64);
+    const startAt = Number(body.startAt || body.progress) || 0;
 
-    const ticket = `vh_${Math.random().toString(36).substring(2, 10)}_${Date.now()}`;
+    const ticket = `vh_${randomUUID()}`;
     ticketStore.set(ticket, {
       anilistId: anilistId ? parseInt(String(anilistId), 10) : undefined,
       malId: malId ? parseInt(String(malId), 10) : undefined,
