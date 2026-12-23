@@ -1,5 +1,6 @@
 import axios from "axios";
 import { resolveAnimeIds } from "./anime-resolver";
+import { parseJsLiteral } from "./js-literal";
 
 const BASE_URL = "https://reanime.to";
 
@@ -266,6 +267,12 @@ export function parseFlixChapters(pageData: any): {
 import { isStreamTokenExpired } from "./token-utils";
 export { isStreamTokenExpired };
 
+/** The id can arrive as a request parameter; keep it from addressing other upstream paths. */
+function parseFlixAccessId(accessId: string): string | null {
+  const id = accessId.replace(/^\/e\//, "").split("?")[0];
+  return /^[\w-]+$/.test(id) ? id : null;
+}
+
 export async function decryptFlixStream(
   accessId: string,
   version = 1
@@ -273,7 +280,10 @@ export async function decryptFlixStream(
   if (!accessId || accessId === "undefined" || accessId === "null") {
     throw new Error(`Invalid Flixcloud accessId: "${accessId}"`);
   }
-  const cleanAccessId = accessId.replace(/^\/e\//, "").split("?")[0];
+  const cleanAccessId = parseFlixAccessId(accessId);
+  if (!cleanAccessId) {
+    throw new Error("Invalid Flixcloud accessId");
+  }
   const embedUrl = `https://flixcloud.cc/e/${cleanAccessId}?v=${version}`;
   let html = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -345,8 +355,7 @@ export async function decryptFlixStream(
     throw new Error("Could not parse player payload from flixcloud embed page");
   }
 
-  const fn = new Function("return " + dataMatch[1]);
-  const dataArr = fn();
+  const dataArr = parseJsLiteral(dataMatch[1]) as any[];
   const pageData = dataArr.find(
     (d: any) => d && d.data && d.data.obfuscated_crypto_data
   )?.data;
@@ -571,7 +580,10 @@ export async function extractFlixSkipTimes(
   if (!accessId || accessId === "undefined" || accessId === "null") {
     return { intro: null, outro: null, chapters: [], refDuration: 1440 };
   }
-  const cleanAccessId = accessId.replace(/^\/e\//, "").split("?")[0];
+  const cleanAccessId = parseFlixAccessId(accessId);
+  if (!cleanAccessId) {
+    return { intro: null, outro: null, chapters: [], refDuration: 1440 };
+  }
   const cacheKey = `${cleanAccessId}-v${version}`;
 
   const cached = flixSkipTimesCache.get(cacheKey);
@@ -651,8 +663,7 @@ export async function extractFlixSkipTimes(
   }
 
   try {
-    const fn = new Function("return " + dataMatch[1]);
-    const dataArr = fn();
+    const dataArr = parseJsLiteral(dataMatch[1]) as any[];
     const pageData = dataArr.find(
       (d: any) =>
         d &&
